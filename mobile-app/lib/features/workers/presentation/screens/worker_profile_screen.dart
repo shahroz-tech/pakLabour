@@ -5,6 +5,7 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
+import '../../../chat/data/comms_repository.dart';
 import '../../../projects/data/marketplace_repository.dart';
 
 final workerDetailProvider = FutureProvider.autoDispose.family<WorkerSummary, String>((ref, id) {
@@ -44,10 +45,15 @@ class WorkerProfileScreen extends ConsumerWidget {
                         CircleAvatar(
                           radius: 28,
                           backgroundColor: AppColors.accentAmberLight,
-                          child: Text(
-                            w.fullName.isNotEmpty ? w.fullName[0].toUpperCase() : 'W',
-                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-                          ),
+                          backgroundImage: (w.avatarUrl != null && w.avatarUrl!.isNotEmpty)
+                              ? NetworkImage(w.avatarUrl!)
+                              : null,
+                          child: (w.avatarUrl != null && w.avatarUrl!.isNotEmpty)
+                              ? null
+                              : Text(
+                                  w.fullName.isNotEmpty ? w.fullName[0].toUpperCase() : 'W',
+                                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                                ),
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -122,7 +128,7 @@ class WorkerProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: () => context.go('/customer/messages'),
+              onPressed: () => _contactWorker(context, ref, w),
               icon: const Icon(Icons.chat_bubble_outline),
               label: const Text('Contact Worker'),
             ),
@@ -130,5 +136,21 @@ class WorkerProfileScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// Opens (creating if needed) a direct conversation with this worker.
+  Future<void> _contactWorker(BuildContext context, WidgetRef ref, WorkerSummary worker) async {
+    try {
+      final conversation = await ref
+          .read(commsRepositoryProvider)
+          .openDirectConversation(workerId: worker.id);
+      final other = (conversation['otherUser'] as Map<String, dynamic>?) ?? const {};
+      final name = (other['fullName'] as String?) ?? worker.fullName;
+      if (!context.mounted) return;
+      context.push('/chat/${conversation['id']}', extra: name);
+    } catch (err) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err.toString())));
+    }
   }
 }

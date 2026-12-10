@@ -18,6 +18,7 @@ class OrdersRepository {
     required int estimatedDurationDays,
     String? message,
     String? relevantExperience,
+    List<String> attachmentUrls = const [],
     required List<ProposalMilestoneItem> milestones,
   }) async {
     try {
@@ -27,6 +28,7 @@ class OrdersRepository {
         if (message != null && message.isNotEmpty) 'message': message,
         if (relevantExperience != null && relevantExperience.isNotEmpty)
           'relevantExperience': relevantExperience,
+        'attachmentUrls': attachmentUrls,
         'proposedMilestones': milestones.map((m) => m.toJson()).toList(),
       });
     } catch (err) {
@@ -217,6 +219,121 @@ class OrdersRepository {
         'idempotencyKey': _uuid.v4(),
       });
       return WithdrawalRequestModel.fromJson(res.data['data'] as Map<String, dynamic>);
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  // --- Direct (peer-to-peer) payments — no escrow, no wallet ---
+
+  Future<List<WorkerPaymentMethodModel>> fetchWorkerPaymentMethods() async {
+    try {
+      final res = await _dio.get(ApiEndpoints.workerPaymentMethods);
+      return (res.data['data'] as List<dynamic>)
+          .map((e) => WorkerPaymentMethodModel.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<WorkerPaymentMethodModel> addWorkerPaymentMethod({
+    required String method,
+    required String accountTitle,
+    required String accountNumber,
+    String? bankName,
+    bool isDefault = false,
+  }) async {
+    try {
+      final res = await _dio.post(ApiEndpoints.workerPaymentMethods, data: {
+        'method': method,
+        'accountTitle': accountTitle,
+        'accountNumber': accountNumber,
+        if (bankName != null && bankName.isNotEmpty) 'bankName': bankName,
+        'isDefault': isDefault,
+      });
+      return WorkerPaymentMethodModel.fromJson(res.data['data'] as Map<String, dynamic>);
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<void> deleteWorkerPaymentMethod(String id) async {
+    try {
+      await _dio.delete(ApiEndpoints.workerPaymentMethod(id));
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  /// Returns the worker's receiving details for an order. Customer-only.
+  Future<({String workerName, List<WorkerPaymentMethodModel> methods})> fetchOrderPaymentMethods(
+    String orderId,
+  ) async {
+    try {
+      final res = await _dio.get(ApiEndpoints.orderPaymentMethods(orderId));
+      final data = res.data['data'] as Map<String, dynamic>;
+      return (
+        workerName: (data['workerName'] as String?) ?? 'Worker',
+        methods: ((data['methods'] as List<dynamic>?) ?? [])
+            .map((e) => WorkerPaymentMethodModel.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<List<DirectPaymentModel>> fetchOrderPayments(String orderId) async {
+    try {
+      final res = await _dio.get(ApiEndpoints.orderPayments(orderId));
+      return (res.data['data'] as List<dynamic>)
+          .map((e) => DirectPaymentModel.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<DirectPaymentModel> reportOrderPayment({
+    required String orderId,
+    String? milestoneId,
+    required String method,
+    double? amountPkr,
+    String? note,
+  }) async {
+    try {
+      final res = await _dio.post(ApiEndpoints.reportOrderPayment(orderId), data: {
+        if (milestoneId != null) 'milestoneId': milestoneId,
+        'method': method,
+        if (amountPkr != null) 'amountPkr': amountPkr,
+        if (note != null && note.isNotEmpty) 'note': note,
+        'idempotencyKey': _uuid.v4(),
+      });
+      return DirectPaymentModel.fromJson(res.data['data'] as Map<String, dynamic>);
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<DirectPaymentModel> confirmOrderPayment({
+    required String orderId,
+    required String paymentId,
+  }) async {
+    try {
+      final res = await _dio.post(ApiEndpoints.confirmOrderPayment(orderId, paymentId));
+      return DirectPaymentModel.fromJson(res.data['data'] as Map<String, dynamic>);
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<void> disputeOrderPayment({
+    required String orderId,
+    required String paymentId,
+  }) async {
+    try {
+      await _dio.post(ApiEndpoints.disputeOrderPayment(orderId, paymentId));
     } catch (err) {
       throw DioClient.mapError(err);
     }

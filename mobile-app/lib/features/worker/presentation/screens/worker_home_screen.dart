@@ -6,6 +6,7 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../authentication/presentation/auth_controller.dart';
+import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../orders/data/orders_repository.dart';
 import '../../../projects/data/marketplace_repository.dart';
 
@@ -34,10 +35,7 @@ class WorkerHomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text('${l10n.t('app_name')} — ${user?.fullName ?? ''}'),
         actions: [
-          IconButton(
-            onPressed: () => context.push('/notifications'),
-            icon: const Icon(Icons.notifications_outlined),
-          ),
+          const NotificationBellButton(),
         ],
       ),
       body: RefreshIndicator(

@@ -28,12 +28,22 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v === 'true'),
   CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:5173'),
-  NLP_SERVICE_URL: z.string().default('http://localhost:8000'),
   PAYMENT_PROVIDER: z.string().optional().default(''),
   SMTP_HOST: z.string().optional().default(''),
   FIREBASE_PROJECT_ID: z.string().optional().default(''),
+  FCM_SERVER_KEY: z.string().optional().default(''),
   MAPS_PROVIDER: z.string().optional().default(''),
   STORAGE_PROVIDER: z.string().optional().default('local'),
+  // SigV4 signing region for the S3-compatible storage endpoint.
+  // Use 'auto' for Cloudflare R2, or the real region for other providers
+  // (e.g. the Supabase project region, 'us-east-1', 'us-west-004', ...).
+  STORAGE_REGION: z.string().optional().default('auto'),
+  R2_ACCOUNT_ID: z.string().optional().default(''),
+  R2_ACCESS_KEY_ID: z.string().optional().default(''),
+  R2_SECRET_ACCESS_KEY: z.string().optional().default(''),
+  R2_BUCKET_NAME: z.string().optional().default(''),
+  R2_ENDPOINT: z.string().optional().default(''),
+  R2_PUBLIC_BASE_URL: z.string().optional().default(''),
   EASYPAISA_STORE_ID: z.string().optional().default(''),
   EASYPAISA_HASH_KEY: z.string().optional().default(''),
   EASYPAISA_SANDBOX: z

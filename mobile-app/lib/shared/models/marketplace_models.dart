@@ -46,7 +46,13 @@ class AppUser {
     );
   }
 
-  AppUser copyWith({String? activeRole, String? preferredLanguage, String? city, String? fullName}) {
+  AppUser copyWith({
+    String? activeRole,
+    String? preferredLanguage,
+    String? city,
+    String? fullName,
+    String? avatarUrl,
+  }) {
     return AppUser(
       id: id,
       fullName: fullName ?? this.fullName,
@@ -57,7 +63,7 @@ class AppUser {
       preferredLanguage: preferredLanguage ?? this.preferredLanguage,
       city: city ?? this.city,
       area: area,
-      avatarUrl: avatarUrl,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
       workerVerificationStatus: workerVerificationStatus,
     );
   }
@@ -120,6 +126,7 @@ class WorkerSummary {
     this.city,
     this.hourlyRatePkr,
     this.distanceKm,
+    this.avatarUrl,
   });
 
   final String id;
@@ -135,6 +142,7 @@ class WorkerSummary {
   final String? city;
   final double? hourlyRatePkr;
   final double? distanceKm;
+  final String? avatarUrl;
   final List<String> skills;
 
   bool get isVerified => verificationStatus == 'VERIFIED';
@@ -156,6 +164,7 @@ class WorkerSummary {
       city: user['city'] as String?,
       hourlyRatePkr: json['hourlyRatePkr'] != null ? double.tryParse(json['hourlyRatePkr'].toString()) : null,
       distanceKm: (json['distanceKm'] as num?)?.toDouble(),
+      avatarUrl: user['avatarUrl'] as String?,
       skills: skillRows
           .map((e) => ((e as Map<String, dynamic>)['skill'] as Map<String, dynamic>?)?['name'] as String?)
           .whereType<String>()
@@ -302,6 +311,7 @@ class MilestoneModel {
     required this.status,
     required this.revisionCount,
     required this.maxRevisions,
+    this.paymentStatus = 'UNPAID',
     this.expectedEndDate,
     this.submissions = const [],
     this.revisions = const [],
@@ -313,11 +323,16 @@ class MilestoneModel {
   final String description;
   final double amountPkr;
   final String status;
+  final String paymentStatus;
   final int revisionCount;
   final int maxRevisions;
   final DateTime? expectedEndDate;
   final List<Map<String, dynamic>> submissions;
   final List<Map<String, dynamic>> revisions;
+
+  bool get isPaid => paymentStatus == 'CONFIRMED';
+  bool get isPaymentReported => paymentStatus == 'PAYMENT_REPORTED';
+  bool get isWorkApproved => status == 'APPROVED' || status == 'PAYMENT_RELEASED';
 
   factory MilestoneModel.fromJson(Map<String, dynamic> json) {
     return MilestoneModel(
@@ -326,7 +341,8 @@ class MilestoneModel {
       title: (json['title'] as String?) ?? '',
       description: (json['description'] as String?) ?? '',
       amountPkr: double.tryParse(json['amountPkr']?.toString() ?? '0') ?? 0,
-      status: (json['status'] as String?) ?? 'AWAITING_FUNDING',
+      status: (json['status'] as String?) ?? 'IN_PROGRESS',
+      paymentStatus: (json['paymentStatus'] as String?) ?? 'UNPAID',
       revisionCount: (json['revisionCount'] as num?)?.toInt() ?? 0,
       maxRevisions: (json['maxRevisions'] as num?)?.toInt() ?? 3,
       expectedEndDate: json['expectedEndDate'] != null ? DateTime.tryParse(json['expectedEndDate'].toString()) : null,
@@ -347,6 +363,7 @@ class OrderModel {
     required this.platformCommissionPkr,
     required this.orderStatus,
     required this.milestones,
+    this.paymentStatus = 'UNPAID',
   });
 
   final String id;
@@ -357,14 +374,18 @@ class OrderModel {
   final double agreedAmountPkr;
   final double platformCommissionPkr;
   final String orderStatus;
+  final String paymentStatus;
   final List<MilestoneModel> milestones;
 
-  double get fundedAmountPkr => milestones
-      .where((m) => !['DRAFT', 'AWAITING_FUNDING', 'PAYMENT_PROCESSING', 'CANCELLED', 'REFUNDED'].contains(m.status))
-      .fold(0, (acc, m) => acc + m.amountPkr);
+  /// Amount the worker has actually confirmed receiving.
+  double get paidAmountPkr =>
+      milestones.where((m) => m.isPaid).fold(0, (acc, m) => acc + m.amountPkr);
 
-  double get releasedAmountPkr =>
-      milestones.where((m) => m.status == 'PAYMENT_RELEASED').fold(0, (acc, m) => acc + m.amountPkr);
+  /// Amount the customer has reported paying but the worker has not confirmed yet.
+  double get reportedAmountPkr =>
+      milestones.where((m) => m.isPaymentReported).fold(0, (acc, m) => acc + m.amountPkr);
+
+  double get remainingAmountPkr => (agreedAmountPkr - paidAmountPkr).clamp(0, agreedAmountPkr);
 
   factory OrderModel.fromJson(Map<String, dynamic> json) {
     final job = (json['job'] as Map<String, dynamic>?) ?? {};
@@ -379,8 +400,123 @@ class OrderModel {
       workerName: (work['fullName'] as String?) ?? 'Worker',
       agreedAmountPkr: double.tryParse(json['agreedAmountPkr']?.toString() ?? '0') ?? 0,
       platformCommissionPkr: double.tryParse(json['platformCommissionPkr']?.toString() ?? '0') ?? 0,
-      orderStatus: (json['orderStatus'] as String?) ?? 'AWAITING_PAYMENT',
+      orderStatus: (json['orderStatus'] as String?) ?? 'ACTIVE',
+      paymentStatus: (json['paymentStatus'] as String?) ?? 'UNPAID',
       milestones: ms.map((e) => MilestoneModel.fromJson(e as Map<String, dynamic>)).toList(),
+    );
+  }
+}
+
+/// A worker's preferred peer-to-peer receiving account (JazzCash / Easypaisa /
+/// Raast / Bank / Cash).
+class WorkerPaymentMethodModel {
+  const WorkerPaymentMethodModel({
+    required this.id,
+    required this.method,
+    required this.accountTitle,
+    required this.accountNumber,
+    required this.isDefault,
+    this.bankName,
+  });
+
+  final String id;
+  final String method;
+  final String accountTitle;
+  final String accountNumber;
+  final String? bankName;
+  final bool isDefault;
+
+  String get methodLabel => switch (method) {
+        'JAZZCASH' => 'JazzCash',
+        'EASYPAISA' => 'Easypaisa',
+        'RAAST' => 'Raast',
+        'BANK_TRANSFER' => bankName != null && bankName!.isNotEmpty ? 'Bank - $bankName' : 'Bank Transfer',
+        'CASH' => 'Cash',
+        _ => method,
+      };
+
+  factory WorkerPaymentMethodModel.fromJson(Map<String, dynamic> json) {
+    return WorkerPaymentMethodModel(
+      id: json['id'] as String,
+      method: (json['method'] as String?) ?? 'CASH',
+      accountTitle: (json['accountTitle'] as String?) ?? '',
+      accountNumber: (json['accountNumber'] as String?) ?? '',
+      bankName: json['bankName'] as String?,
+      isDefault: json['isDefault'] == true,
+    );
+  }
+}
+
+/// A recorded peer-to-peer payment report/confirmation for an order/milestone.
+class DirectPaymentModel {
+  const DirectPaymentModel({
+    required this.id,
+    required this.amountPkr,
+    required this.method,
+    required this.status,
+    this.milestoneId,
+    this.note,
+    this.createdAt,
+  });
+
+  final String id;
+  final double amountPkr;
+  final String method;
+  final String status;
+  final String? milestoneId;
+  final String? note;
+  final DateTime? createdAt;
+
+  static const Map<String, String> _methodLabels = {
+    'JAZZCASH': 'JazzCash',
+    'EASYPAISA': 'Easypaisa',
+    'RAAST': 'Raast',
+    'BANK_TRANSFER': 'Bank Transfer',
+    'CASH': 'Cash',
+  };
+
+  String get methodLabel => _methodLabels[method] ?? method;
+
+  factory DirectPaymentModel.fromJson(Map<String, dynamic> json) {
+    return DirectPaymentModel(
+      id: json['id'] as String,
+      amountPkr: double.tryParse(json['amountPkr']?.toString() ?? '0') ?? 0,
+      method: (json['method'] as String?) ?? 'CASH',
+      status: (json['status'] as String?) ?? 'PAYMENT_REPORTED',
+      milestoneId: json['milestoneId'] as String?,
+      note: json['note'] as String?,
+      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
+    );
+  }
+}
+
+/// The signed-in worker's own profile settings — job alerts, radius and the
+/// preferred work location used for distance-based job matching.
+class MyWorkerProfile {
+  const MyWorkerProfile({
+    required this.serviceRadiusKm,
+    required this.jobAlertsEnabled,
+    required this.alertCategoryIds,
+    this.latitude,
+    this.longitude,
+  });
+
+  final int serviceRadiusKm;
+  final bool jobAlertsEnabled;
+  final List<String> alertCategoryIds;
+  final double? latitude;
+  final double? longitude;
+
+  bool get hasLocation => latitude != null && longitude != null;
+
+  factory MyWorkerProfile.fromJson(Map<String, dynamic> json) {
+    return MyWorkerProfile(
+      serviceRadiusKm: (json['serviceRadiusKm'] as num?)?.toInt() ?? 20,
+      jobAlertsEnabled: json['jobAlertsEnabled'] != false,
+      alertCategoryIds:
+          ((json['alertCategoryIds'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
     );
   }
 }

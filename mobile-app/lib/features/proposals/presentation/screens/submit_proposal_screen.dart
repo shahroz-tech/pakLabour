@@ -5,9 +5,11 @@ import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
 import '../../../orders/data/orders_repository.dart';
+import '../../../storage/data/upload_service.dart';
 
 class _MilestoneDraftRow {
   final titleCtrl = TextEditingController();
@@ -36,6 +38,7 @@ class _SubmitProposalScreenState extends ConsumerState<SubmitProposalScreen> {
   final _daysCtrl = TextEditingController(text: '10');
   final _messageCtrl = TextEditingController();
   final List<_MilestoneDraftRow> _milestones = [_MilestoneDraftRow()];
+  final List<StoredFile> _attachments = [];
   bool _submitting = false;
   String? _error;
 
@@ -104,6 +107,7 @@ class _SubmitProposalScreenState extends ConsumerState<SubmitProposalScreen> {
                       amountPkr: double.tryParse(m.amountCtrl.text.trim()) ?? 0,
                     ))
                 .toList(),
+            attachmentUrls: _attachments.map((f) => f.url).toList(),
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -165,6 +169,17 @@ class _SubmitProposalScreenState extends ConsumerState<SubmitProposalScreen> {
               labelText: 'Short Message to Customer',
               hintText: 'Example: I have 8 years experience in this work and can start tomorrow.',
             ),
+          ),
+          const SizedBox(height: 20),
+          ImageUploadField(
+            category: StorageCategory.workerPortfolio,
+            label: 'Work Photos (optional)',
+            maxFiles: 3,
+            onChanged: (files) {
+              _attachments
+                ..clear()
+                ..addAll(files);
+            },
           ),
           const SizedBox(height: 20),
           Row(

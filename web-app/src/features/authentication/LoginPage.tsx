@@ -68,12 +68,6 @@ export function LoginPage() {
               {errors.password && <p className="mt-1 text-xs font-medium text-red-600">{errors.password.message}</p>}
             </div>
 
-            <div className="flex justify-end">
-              <Link to="/forgot-password" className="text-xs font-semibold text-navy hover:underline">
-                Forgot Password?
-              </Link>
-            </div>
-
             <Button type="submit" className="w-full" disabled={isSubmitting}>
               {isSubmitting ? 'Signing in...' : t('signIn')}
             </Button>

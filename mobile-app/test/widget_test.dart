@@ -38,7 +38,7 @@ Widget _wrapWithProviders({
   return ProviderScope(
     overrides: overrides,
     child: MaterialApp(
-      theme: AppTheme.light,
+      theme: AppTheme.light(),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
         AppLocalizations.delegate,
@@ -92,6 +92,7 @@ void main() {
         child: const LoginScreen(),
       ),
     );
+    await tester.pumpAndSettle();
 
     expect(find.text('Email or Mobile Number (03XXXXXXXXX)'), findsOneWidget);
     expect(find.text('Sign In'), findsWidgets);
@@ -110,6 +111,7 @@ void main() {
         child: const RegisterScreen(),
       ),
     );
+    await tester.pumpAndSettle();
 
     expect(find.text('I need construction work done (Customer)'), findsOneWidget);
     expect(find.text('I provide construction services (Worker)'), findsOneWidget);
@@ -208,6 +210,13 @@ void main() {
   });
 
   testWidgets('SubmitProposalScreen enforces milestone total matching proposal amount', (tester) async {
+    tester.view.physicalSize = const Size(900, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
     const job = JobPosting(
       id: 'job_1',
       title: 'House Exterior Paint',
@@ -225,6 +234,7 @@ void main() {
         child: const SubmitProposalScreen(jobId: 'job_1', job: job),
       ),
     );
+    await tester.pumpAndSettle();
 
     // Pre-filled to 40000; change total price without updating milestone row to trigger mismatch check
     await tester.enterText(find.widgetWithText(TextField, 'Your Total Price (PKR)'), '50000');
@@ -278,7 +288,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1. Tile Fixing'), findsOneWidget);
     expect(find.text('Approve Completed Work'), findsOneWidget);
-    expect(find.text('Request Changes'), findsOneWidget);
+    expect(find.textContaining('Request Changes'), findsOneWidget);
   });
 
   testWidgets('MilestoneCheckoutScreen supports Easypaisa/JazzCash choice and shows 503 message cleanly',
@@ -298,6 +308,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
 
     expect(find.text('PKR 15,000'), findsWidgets);
     await tester.tap(find.text('JazzCash'));

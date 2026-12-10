@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { requireAuth } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/rbac';
 import { validate } from '../../middleware/validate';
-import { AppError, NotFoundError, UnauthorizedError } from '../../utils/errors';
+import { NotFoundError, UnauthorizedError } from '../../utils/errors';
 import { sendSuccess } from '../../utils/response';
 import { recordAuditLog } from '../audit-logs/audit.service';
+import { analyzeReviewSentiment, SENTIMENT_MODEL_VERSION } from './sentiment.service';
 
 const reviewIdParam = z.object({ reviewId: z.string().min(1) });
 
@@ -16,22 +16,11 @@ nlpRouter.use(requireAuth);
 
 nlpRouter.get('/sentiment', requirePermission('nlp.view'), async (_req, res, next) => {
   try {
-    let serviceHealth: { status: 'ok' | 'unavailable'; modelVersion?: string } = {
-      status: 'unavailable'
+    // Local, API-free analyzer runs in-process — always available.
+    const serviceHealth: { status: 'ok' | 'unavailable'; modelVersion?: string } = {
+      status: 'ok',
+      modelVersion: SENTIMENT_MODEL_VERSION
     };
-
-    try {
-      const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), 1500);
-      const resp = await fetch(`${env.NLP_SERVICE_URL}/health`, { signal: controller.signal });
-      clearTimeout(t);
-      if (resp.ok) {
-        const body = (await resp.json()) as { model_version?: string };
-        serviceHealth = { status: 'ok', modelVersion: body.model_version };
-      }
-    } catch {
-      serviceHealth = { status: 'unavailable' };
-    }
 
     const [totalAnalyzed, positive, negative, neutral, pending, failed, avgTime, recent] =
       await Promise.all([
@@ -89,50 +78,38 @@ nlpRouter.post(
       const review = await prisma.review.findUnique({ where: { id: reviewId } });
       if (!review) throw new NotFoundError('Review not found');
 
-      let nlpResult: {
-        label: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL';
-        confidence: number;
-        model_version: string;
-        processing_time_ms: number;
-      };
-
-      try {
-        const resp = await fetch(`${env.NLP_SERVICE_URL}/analyze-sentiment`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            review_id: review.id,
-            text: review.comment,
-            rating: review.rating
-          })
-        });
-        if (!resp.ok) {
-          throw new Error(`NLP service returned ${resp.status}`);
-        }
-        nlpResult = (await resp.json()) as typeof nlpResult;
-      } catch {
-        throw new AppError(503, 'NLP_UNAVAILABLE', 'FastAPI NLP service is currently unavailable');
-      }
+      // Local, API-free sentiment re-analysis (no external NLP service).
+      const sentiment = analyzeReviewSentiment({ text: review.comment, rating: review.rating });
 
       const saved = await prisma.sentimentAnalysis.upsert({
         where: { reviewId: review.id },
         update: {
-          label: nlpResult.label,
-          confidence: nlpResult.confidence,
-          modelVersion: nlpResult.model_version,
-          processingTimeMs: nlpResult.processing_time_ms,
+          label: sentiment.label,
+          confidence: sentiment.confidence,
+          modelVersion: sentiment.modelVersion,
+          processingTimeMs: sentiment.processingTimeMs,
           status: 'COMPLETED',
           errorMessage: null,
-          analyzedAt: new Date()
+          analyzedAt: new Date(),
+          comparativeScore: sentiment.comparativeScore,
+          positiveWords: sentiment.positiveWords,
+          negativeWords: sentiment.negativeWords,
+          languageSupported: sentiment.languageSupported,
+          languageNote: sentiment.languageNote
         },
         create: {
           reviewId: review.id,
-          label: nlpResult.label,
-          confidence: nlpResult.confidence,
-          modelVersion: nlpResult.model_version,
-          processingTimeMs: nlpResult.processing_time_ms,
+          label: sentiment.label,
+          confidence: sentiment.confidence,
+          modelVersion: sentiment.modelVersion,
+          processingTimeMs: sentiment.processingTimeMs,
           status: 'COMPLETED',
-          analyzedAt: new Date()
+          analyzedAt: new Date(),
+          comparativeScore: sentiment.comparativeScore,
+          positiveWords: sentiment.positiveWords,
+          negativeWords: sentiment.negativeWords,
+          languageSupported: sentiment.languageSupported,
+          languageNote: sentiment.languageNote
         }
       });
 
@@ -171,11 +148,11 @@ recommendationsRouter.get('/analytics', requirePermission('recommendations.view'
     sendSuccess(res, {
       methodology: 'Rule-based weighted scoring (non-ML transparent ranking)',
       factors: [
-        { factor: 'Customer Rating & Sentiment', weightPct: 35 },
-        { factor: 'Completed Jobs Track Record', weightPct: 25 },
-        { factor: 'Skills Relevance Match', weightPct: 20 },
-        { factor: 'Years of Experience', weightPct: 10 },
-        { factor: 'Proximity & Current Availability', weightPct: 10 }
+        { factor: 'Customer Rating', weightPct: 30 },
+        { factor: 'Successful Completion Rate', weightPct: 25 },
+        { factor: 'Relevant Skills & Category Match', weightPct: 20 },
+        { factor: 'Review Sentiment', weightPct: 15 },
+        { factor: 'Completed Job Experience', weightPct: 10 }
       ],
       topWorkers
     });

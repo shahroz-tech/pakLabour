@@ -92,7 +92,8 @@ class _MilestoneCheckoutScreenState extends ConsumerState<MilestoneCheckoutScree
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Included Platform Fee (5% from worker payout)'),
+                      const Expanded(child: Text('Included Platform Fee (5% from worker payout)')),
+                      const SizedBox(width: 8),
                       Text(CurrencyFormatter.formatPkr(platformFee)),
                     ],
                   ),

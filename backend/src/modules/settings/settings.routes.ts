@@ -225,9 +225,9 @@ integrationsRouter.get('/', requirePermission('integrations.view'), (_req, res) 
   sendSuccess(res, [
     {
       id: 'nlp',
-      name: 'Python FastAPI NLP Service',
-      status: env.NLP_SERVICE_URL ? 'configured' : 'not_configured',
-      endpoint: env.NLP_SERVICE_URL
+      name: 'Sentiment Analysis (local, API-free)',
+      status: 'configured',
+      endpoint: 'in-process'
     },
     {
       id: 'redis',

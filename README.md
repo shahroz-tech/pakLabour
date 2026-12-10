@@ -1,6 +1,6 @@
 # Pak-Labour Platform — Complete Setup, Testing & Deployment Guide
 
-**Pak-Labour** is a full-stack construction labour marketplace for Pakistan connecting Customers and Construction Workers across **Web**, **Android/iOS Mobile**, and an **Admin Dashboard**, powered by a single shared **Backend API**, **PostgreSQL + PostGIS database**, **Redis/BullMQ**, **Socket.IO**, and **FastAPI NLP service**.
+**Pak-Labour** is a full-stack construction labour marketplace for Pakistan connecting Customers and Construction Workers across **Web**, **Android/iOS Mobile**, and an **Admin Dashboard**, powered by a single shared **Backend API**, **PostgreSQL + PostGIS database**, **Redis/BullMQ**, **Socket.IO**, and **local sentiment-based worker ranking** (in-process, no external NLP API).
 
 ---
 
@@ -12,10 +12,10 @@
 | `web-app/` | Customer & Worker Web Portal | React 19, Vite, TypeScript, Tailwind CSS | `http://localhost:5173` |
 | `admin-panel/` | Staff & Admin Dashboard | Next.js App Router, TypeScript, Tailwind CSS | `http://localhost:3000` |
 | `mobile-app/` | Android & iOS Mobile Application | Flutter, Riverpod, GoRouter, Dio, Socket.IO | Emulator / Physical Device |
-| `nlp-service/` | Review Sentiment & Scoring Service | Python 3.12, FastAPI, Uvicorn | `http://localhost:8000` (`/health`) |
+| `nlp-service/` | Legacy FastAPI sentiment service (**no longer used** — worker ranking now runs locally in `backend/`) | Python 3.12, FastAPI, Uvicorn | `http://localhost:8000` *(optional)* |
 | PostgreSQL + PostGIS | Single Shared Database | `postgis/postgis:16-3.4-alpine` | `localhost:5432` (`paklabour_db`) |
 | Redis | Cache & BullMQ Queues | `redis:7-alpine` | `localhost:6379` |
-| `docs/` | Architecture, DB Migration, API & Payment Guides | Markdown specs (`01`–`09`, `WEB_MOBILE_API_CONSISTENCY.md`) | — |
+| `docs/` | Architecture, DB Migration, API & Payment Guides | Markdown specs (`01`–`13`, `WEB_MOBILE_API_CONSISTENCY.md`) | — |
 
 ---
 
@@ -306,9 +306,105 @@ Output bundle path: `mobile-app/build/app/outputs/bundle/release/app-release.aab
 
 ---
 
-## 8. Further Reference Documentation
+## 8. Direct Payments, Notifications & Live Location
+
+These modules extend the existing app without changing its architecture, auth, or
+UI style.
+
+- **Messaging (PART A):** "Contact Worker" opens/creates a **direct** conversation
+  and navigates straight into it (`POST /conversations/direct`), with real-time
+  updates, image attachments (R2), timestamps, unread counts and participant
+  authorization.
+- **Direct P2P payments (PART B):** no gateway, no escrow, no wallet. Workers add
+  receiving accounts; customers pay each other directly and tap **"I've Paid"**;
+  the worker taps **"Confirm Received"**. Payment status is separate from work
+  status. See [docs/12-direct-payments.md](docs/12-direct-payments.md).
+- **Event-based notifications (PART C):** all notifications are created
+  **server-side** (job-nearby, new bid, bid accepted/rejected, work
+  submitted/approved, revision, message, payment reported/confirmed), stored in
+  PostgreSQL, and best-effort pushed via FCM. In-app list + unread badge +
+  deep links. See [docs/11-notifications-and-push.md](docs/11-notifications-and-push.md).
+- **Live location & distance matching (PART D):** OSM map picker (GPS / search /
+  pin) for customers and workers; worker radius **5/10/20/30/50/100 km** (default
+  20); matching uses a bounding-box + haversine filter, **not** city names. See
+  [docs/13-location-and-distance-matching.md](docs/13-location-and-distance-matching.md).
+
+**Testing results (this round):**
+
+| Check | Result |
+|-------|--------|
+| Backend `npx tsc --noEmit` | Pass (0 errors) |
+| Backend `npx vitest run` | Pass — 7 files, 41 tests |
+| Flutter `flutter analyze` | Pass — no errors (pre-existing style lints only) |
+| Flutter `flutter test` | Pass — 17 tests (unit + widget) |
+| Live R2 / FCM / GPS round-trips | Not run in CI — need real credentials/device |
+
+---
+
+## 9. Local Sentiment-Based Worker Ranking (No External NLP API)
+
+Worker ranking no longer depends on the external FastAPI NLP service or any paid
+NLP API. Sentiment is computed **locally in-process** with the open-source
+[`sentiment`](https://www.npmjs.com/package/sentiment) npm package.
+
+- **Sentiment service:** `backend/src/modules/nlp/sentiment.service.ts` — returns
+  raw score, comparative score, positive/negative word counts, label
+  (POSITIVE / NEUTRAL / NEGATIVE), confidence and language-support status. Empty,
+  very short, numbers/symbols-only, repeated-word and invalid inputs are handled
+  gracefully.
+- **Language safety:** the lexicon is English-only. Urdu-script and Roman-Urdu
+  reviews are **detected and flagged** (`languageSupported = false`) and excluded
+  from sentiment scoring rather than mis-scored. Private chat messages are never analysed.
+- **Ranking service:** `backend/src/modules/ranking/ranking.service.ts` — transparent
+  weighted 0–100 score persisted on `WorkerProfile.recommendationScore`:
+
+  | Ranking factor | Weight |
+  |---|---:|
+  | Customer rating | 30% |
+  | Successful completion rate | 25% |
+  | Relevant skills & category match | 20% |
+  | Review sentiment | 15% |
+  | Completed-job experience | 10% |
+
+  Review-derived factors use a neutral baseline plus a review-count confidence ramp,
+  so new workers are **not penalised** for having no reviews and a single short
+  review cannot produce an extreme score.
+- **When it updates:** on review submission, on order completion, and on worker
+  profile update. Sentiment is analysed once at review time and **persisted**; the
+  discovery API only reads the cached score (no analysis on profile reads).
+- **Discovery API unchanged:** `GET /api/v1/workers` keeps its existing pagination,
+  filters (location / rating / skills / category / availability) and sorting;
+  ranking is applied through the existing `recommendationScore` ordering key.
+- **Config removed:** `NLP_SERVICE_URL` / `NLP_SERVICE_API_KEY` are no longer used.
+  The `nlp-service/` FastAPI project is retained but optional.
+
+Database changes are **additive only** (`SentimentAnalysis.comparativeScore`,
+`positiveWords`, `negativeWords`, `languageSupported`, `languageNote`;
+`WorkerProfile.rankingUpdatedAt`). Apply them with:
+
+```bash
+cd backend
+npx prisma generate
+npx prisma db push        # or: npx prisma migrate deploy
+```
+
+**Testing results (local sentiment ranking round):**
+
+| Check | Result |
+|-------|--------|
+| Backend `npx tsc --noEmit` | Pass (0 errors) |
+| Backend `npx vitest run` | Pass — 8 files, 66 tests (25 new) |
+| Cases covered | positive / negative / neutral / empty / short / symbols-only / Urdu-script / Roman-Urdu / repeated-word reviews; no/one/many reviews; duplicate-review, authorization & completion guards; ranking change after a review; unchanged discovery filters + pagination + sorting |
+
+---
+
+## 10. Further Reference Documentation
 
 - **Web ↔ Mobile API Contract & Status Enums:** [docs/WEB_MOBILE_API_CONSISTENCY.md](docs/WEB_MOBILE_API_CONSISTENCY.md)
+- **Cloudflare R2 Storage (uploads):** [docs/10-cloudflare-r2-storage.md](docs/10-cloudflare-r2-storage.md)
+- **Notifications & Push (FCM):** [docs/11-notifications-and-push.md](docs/11-notifications-and-push.md)
+- **Direct P2P Payments & Non-Escrow Milestones:** [docs/12-direct-payments.md](docs/12-direct-payments.md)
+- **Live Location & Distance Matching:** [docs/13-location-and-distance-matching.md](docs/13-location-and-distance-matching.md)
 - **Easypaisa & JazzCash Merchant Onboarding & Ledger Safety:** [docs/08-easypaisa-jazzcash-payment-guide.md](docs/08-easypaisa-jazzcash-payment-guide.md)
 - **Database Architecture (PostgreSQL vs MongoDB Migration Plan):** [docs/09-database-architecture-discrepancy-and-migration-plan.md](docs/09-database-architecture-discrepancy-and-migration-plan.md)
 - **Web App Details:** [web-app/README.md](web-app/README.md)

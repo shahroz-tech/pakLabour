@@ -96,7 +96,7 @@ void main() {
           ordersRepositoryProvider.overrideWithValue(mockOrdersRepo),
         ],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.light(),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -125,7 +125,7 @@ void main() {
       ProviderScope(
         overrides: [ordersRepositoryProvider.overrideWithValue(mockOrdersRepo)],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.light(),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -182,7 +182,7 @@ void main() {
           ordersRepositoryProvider.overrideWithValue(mockOrdersRepo),
         ],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.light(),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -219,7 +219,7 @@ void main() {
       ProviderScope(
         overrides: [ordersRepositoryProvider.overrideWithValue(mockOrdersRepo)],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.light(),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const [
             AppLocalizations.delegate,

@@ -43,16 +43,46 @@ class ConversationsScreen extends ConsumerWidget {
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
                     final conv = list[idx];
-                    final job = (conv['job'] as Map<String, dynamic>?) ?? {};
-                    final msgs = (conv['messages'] as List<dynamic>?) ?? [];
-                    final lastMsg = msgs.isNotEmpty ? (msgs.first as Map<String, dynamic>)['body'] as String? : null;
+                    final title = (conv['title'] as String?) ?? 'Chat';
+                    final imageUrl = conv['imageUrl'] as String?;
+                    final unread = (conv['unreadCount'] as num?)?.toInt() ?? 0;
+                    final lastMsg = conv['lastMessage'] as Map<String, dynamic>?;
+                    final preview = lastMsg == null
+                        ? 'Tap to open chat'
+                        : ((lastMsg['body'] as String?)?.isNotEmpty ?? false
+                            ? lastMsg['body'] as String
+                            : (lastMsg['imageUrl'] != null ? 'Photo' : 'Tap to open chat'));
                     return Card(
                       child: ListTile(
-                        title: Text((job['title'] as String?) ?? 'Project Chat',
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(lastMsg ?? 'Tap to open chat', maxLines: 1, overflow: TextOverflow.ellipsis),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/chat/${conv['id']}', extra: job['title'] as String?),
+                        leading: CircleAvatar(
+                          backgroundColor: AppColors.accentAmberLight,
+                          backgroundImage: (imageUrl != null && imageUrl.isNotEmpty) ? NetworkImage(imageUrl) : null,
+                          child: (imageUrl != null && imageUrl.isNotEmpty)
+                              ? null
+                              : Text(
+                                  title.isNotEmpty ? title[0].toUpperCase() : 'C',
+                                  style: const TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                        ),
+                        title: Text(title,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                        subtitle: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: unread > 0
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: AppColors.accentAmber,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  unread > 99 ? '99+' : '$unread',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
+                                ),
+                              )
+                            : const Icon(Icons.chevron_right),
+                        onTap: () => context.push('/chat/${conv['id']}', extra: title),
                       ),
                     );
                   },

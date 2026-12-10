@@ -4,8 +4,10 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/providers.dart';
+import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../authentication/presentation/auth_controller.dart';
+import '../../../storage/data/upload_service.dart';
 import '../../data/comms_repository.dart';
 
 class ChatRoomScreen extends ConsumerStatefulWidget {
@@ -22,6 +24,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   io.Socket? _socket;
   List<Map<String, dynamic>> _messages = [];
   bool _loading = true;
+  bool _uploadingAttachment = false;
   String? _error;
 
   @override
@@ -77,6 +80,47 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     }
   }
 
+  Future<void> _sendImage() async {
+    final file = await pickImageFile(context);
+    if (file == null || !mounted) return;
+    setState(() => _uploadingAttachment = true);
+    try {
+      final compressed = await compressImage(file);
+      final stored = await ref.read(uploadServiceProvider).uploadImage(
+            file: compressed,
+            category: StorageCategory.chatAttachment,
+            entityType: 'conversation',
+            entityId: widget.conversationId,
+          );
+      final text = _msgCtrl.text.trim();
+      _msgCtrl.clear();
+      final saved = await ref.read(commsRepositoryProvider).sendMessage(
+            widget.conversationId,
+            text.isEmpty ? 'Photo' : text,
+            imageUrl: stored.url,
+          );
+      _socket?.emit('send_message', {'conversationId': widget.conversationId, 'body': saved['body']});
+      if (mounted && !_messages.any((m) => m['id'] == saved['id'])) {
+        setState(() => _messages.add(saved));
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingAttachment = false);
+    }
+  }
+
+  String _formatTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    final hour = dt.hour.toString().padLeft(2, '0');
+    final minute = dt.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
   @override
   void dispose() {
     _socket?.dispose();
@@ -118,9 +162,45 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                 borderRadius: BorderRadius.circular(12),
                                 border: isMine ? null : Border.all(color: AppColors.border),
                               ),
-                              child: Text(
-                                (msg['body'] as String?) ?? '',
-                                style: TextStyle(color: isMine ? Colors.white : AppColors.textPrimary, fontSize: 15),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if ((msg['imageUrl'] as String?)?.isNotEmpty ?? false) ...[
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: AuthImage(
+                                        url: msg['imageUrl'] as String,
+                                        height: 180,
+                                        width: 220,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                  ],
+                                  if (!isMine &&
+                                      (((msg['sender'] as Map<String, dynamic>?)?['fullName'] as String?)?.isNotEmpty ??
+                                          false))
+                                    Text(
+                                      (msg['sender'] as Map<String, dynamic>)['fullName'] as String,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  Text(
+                                    (msg['body'] as String?) ?? '',
+                                    style: TextStyle(color: isMine ? Colors.white : AppColors.textPrimary, fontSize: 15),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    _formatTime(msg['createdAt'] as String?),
+                                    style: TextStyle(
+                                      color: isMine ? Colors.white70 : AppColors.textSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           );
@@ -133,6 +213,17 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
               color: AppColors.surface,
               child: Row(
                 children: [
+                  IconButton(
+                    onPressed: _uploadingAttachment ? null : _sendImage,
+                    icon: _uploadingAttachment
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.attach_file),
+                    tooltip: 'Attach photo',
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _msgCtrl,

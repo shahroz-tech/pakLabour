@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { DisputeType } from '@prisma/client';
 import { z } from 'zod';
-import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { requireMobileAuth } from '../../middleware/mobileAuth';
 import { validate } from '../../middleware/validate';
+import { createNotification } from '../notifications/notification.service';
+import { analyzeReviewSentiment } from '../nlp/sentiment.service';
+import { recomputeWorkerRecommendationScore } from '../ranking/ranking.service';
 import {
   ConflictError,
   ForbiddenError,
@@ -119,6 +121,21 @@ mobileOrdersRouter.post(
         include: { proposedMilestones: { orderBy: { sequenceNumber: 'asc' } } }
       });
 
+      const customer = await prisma.customerProfile.findUnique({
+        where: { id: job.customerId },
+        select: { userId: true }
+      });
+      if (customer) {
+        await createNotification({
+          userId: customer.userId,
+          type: 'NEW_BID',
+          title: 'New proposal received',
+          body: `You received a new proposal of Rs ${Number(input.proposedAmountPkr).toLocaleString()} for "${job.title}".`,
+          metadata: { deepLink: `/jobs/${job.id}`, jobId: job.id, bidId: bid.id },
+          dedupeKey: `new-bid:${bid.id}`
+        });
+      }
+
       sendSuccess(res, bid, 201);
     } catch (err) {
       next(err);
@@ -173,6 +190,7 @@ mobileOrdersRouter.post(
         where: { id: bidId },
         include: {
           job: true,
+          worker: { select: { userId: true } },
           proposedMilestones: { orderBy: { sequenceNumber: 'asc' } }
         }
       });
@@ -237,8 +255,10 @@ mobileOrdersRouter.post(
             platformCommissionPkr,
             contractTerms: body.contractTerms,
             scopeOfWork: bid.job.description,
-            status: 'AWAITING_START',
-            orderStatus: 'AWAITING_PAYMENT',
+            status: 'IN_PROGRESS',
+            orderStatus: 'ACTIVE',
+            paymentStatus: 'UNPAID',
+            startDate: new Date(),
             milestones: {
               create: chosenMilestones.map((m, idx) => ({
                 sequenceNumber: idx + 1,
@@ -246,7 +266,8 @@ mobileOrdersRouter.post(
                 description: m.description,
                 deliverables: m.deliverables,
                 amountPkr: m.amountPkr,
-                status: 'AWAITING_FUNDING',
+                status: 'IN_PROGRESS',
+                paymentStatus: 'UNPAID',
                 expectedEndDate: m.expectedCompletionDate ? new Date(m.expectedCompletionDate) : null
               }))
             }
@@ -256,6 +277,15 @@ mobileOrdersRouter.post(
             job: { select: { title: true, city: true } }
           }
         });
+      });
+
+      await createNotification({
+        userId: bid.worker.userId,
+        type: 'BID_ACCEPTED',
+        title: 'Congratulations! Your bid was accepted',
+        body: `A new order has been created for "${order.job.title}". Open PakLabour to view the order and start work.`,
+        metadata: { deepLink: `/orders/${order.id}`, orderId: order.id },
+        dedupeKey: `bid-accepted:${bid.id}`
       });
 
       sendSuccess(res, order, 201);
@@ -342,14 +372,14 @@ mobileOrdersRouter.post('/orders/:orderId/milestones/:milestoneId/start', async 
       where: { id: String(req.params.milestoneId), projectId: order.id }
     });
     if (!milestone) throw new NotFoundError('Milestone not found');
-    if (milestone.status !== 'FUNDED') {
-      throw new ConflictError('Milestone must be funded by the customer before work can start.');
+    if (!['IN_PROGRESS', 'FUNDED'].includes(milestone.status)) {
+      throw new ConflictError('This part of the job is not ready to start.');
     }
 
     const updated = await prisma.$transaction(async (tx) => {
       const m = await tx.projectMilestone.update({
         where: { id: milestone.id },
-        data: { status: 'IN_PROGRESS', startedAt: new Date() }
+        data: { status: 'IN_PROGRESS', startedAt: milestone.startedAt ?? new Date() }
       });
       await tx.project.update({
         where: { id: order.id },
@@ -369,7 +399,13 @@ mobileOrdersRouter.post(
   validate({ body: submitMilestoneSchema }),
   async (req, res, next) => {
     try {
-      const order = await prisma.project.findUnique({ where: { id: String(req.params.orderId) } });
+      const order = await prisma.project.findUnique({
+        where: { id: String(req.params.orderId) },
+        include: {
+          customer: { select: { userId: true } },
+          job: { select: { title: true } }
+        }
+      });
       if (!order) throw new NotFoundError('Order not found');
       if (order.workerId !== req.mobileUser!.workerProfileId) {
         throw new ForbiddenError('Only the assigned worker can submit milestone work');
@@ -380,7 +416,7 @@ mobileOrdersRouter.post(
       });
       if (!milestone) throw new NotFoundError('Milestone not found');
       if (!['FUNDED', 'IN_PROGRESS', 'REVISION_REQUESTED'].includes(milestone.status)) {
-        throw new ConflictError('Unfunded or locked milestones cannot be submitted.');
+        throw new ConflictError('This part of the job cannot be submitted right now.');
       }
 
       const { notes, photoUrls } = req.body as z.infer<typeof submitMilestoneSchema>;
@@ -404,6 +440,15 @@ mobileOrdersRouter.post(
         return m;
       });
 
+      await createNotification({
+        userId: order.customer.userId,
+        type: 'WORK_SUBMITTED',
+        title: 'Work submitted for review',
+        body: `The worker submitted "${milestone.title}" for "${order.job.title}". Open PakLabour to review it.`,
+        metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, milestoneId: milestone.id },
+        dedupeKey: `work-submitted:${milestone.id}:${updated.submittedAt?.getTime() ?? Date.now()}`
+      });
+
       sendSuccess(res, updated);
     } catch (err) {
       next(err);
@@ -415,7 +460,11 @@ mobileOrdersRouter.post('/orders/:orderId/milestones/:milestoneId/approve', asyn
   try {
     const order = await prisma.project.findUnique({
       where: { id: String(req.params.orderId) },
-      include: { milestones: true }
+      include: {
+        milestones: true,
+        worker: { select: { userId: true } },
+        job: { select: { title: true } }
+      }
     });
     if (!order) throw new NotFoundError('Order not found');
     if (order.customerId !== req.mobileUser!.customerProfileId) {
@@ -425,76 +474,24 @@ mobileOrdersRouter.post('/orders/:orderId/milestones/:milestoneId/approve', asyn
     const milestone = order.milestones.find((m) => m.id === String(req.params.milestoneId));
     if (!milestone) throw new NotFoundError('Milestone not found');
     if (milestone.status !== 'SUBMITTED') {
-      throw new ConflictError('Only submitted funded milestones can be approved for release.');
+      throw new ConflictError('Only submitted work can be approved.');
     }
 
-    const grossAmount = Number(milestone.amountPkr);
-    const commission = Number((grossAmount * 0.05).toFixed(2));
-    const netWorkerEarning = Number((grossAmount - commission).toFixed(2));
-
-    const result = await prisma.$transaction(async (tx) => {
-      const m = await tx.projectMilestone.update({
-        where: { id: milestone.id },
-        data: { status: 'PAYMENT_RELEASED', approvedAt: new Date(), releasedAt: new Date() }
-      });
-
-      const wallet = await tx.workerWallet.upsert({
-        where: { workerId: order.workerId },
-        update: {},
-        create: { workerId: order.workerId }
-      });
-
-      const nextPending = Math.max(0, Number(wallet.pendingEarningsPkr) - netWorkerEarning);
-      const nextAvailable = Number(wallet.availableBalancePkr) + netWorkerEarning;
-
-      await tx.workerWallet.update({
-        where: { id: wallet.id },
-        data: {
-          pendingEarningsPkr: nextPending,
-          availableBalancePkr: nextAvailable,
-          totalEarnedPkr: { increment: netWorkerEarning },
-          platformCommissionTotalPkr: { increment: commission }
-        }
-      });
-
-      await tx.ledgerEntry.create({
-        data: {
-          walletId: wallet.id,
-          projectId: order.id,
-          milestoneId: milestone.id,
-          type: 'WORKER_AVAILABLE_EARNING',
-          amountPkr: netWorkerEarning,
-          balanceAfterPkr: nextAvailable,
-          description: `Milestone "${milestone.title}" approved`,
-          idempotencyKey: `release-${milestone.id}`
-        }
-      });
-
-      const allDone = order.milestones.every((item) =>
-        item.id === milestone.id ? true : item.status === 'PAYMENT_RELEASED'
-      );
-
-      if (allDone) {
-        await tx.project.update({
-          where: { id: order.id },
-          data: { status: 'COMPLETED', orderStatus: 'COMPLETED', completedAt: new Date() }
-        });
-        await tx.job.update({ where: { id: order.jobId }, data: { status: 'COMPLETED' } });
-        await tx.workerProfile.update({
-          where: { id: order.workerId },
-          data: { completedJobsCount: { increment: 1 } }
-        });
-      } else {
-        await tx.project.update({
-          where: { id: order.id },
-          data: { orderStatus: 'ACTIVE' }
-        });
-      }
-
-      return m;
+    const updated = await prisma.projectMilestone.update({
+      where: { id: milestone.id },
+      data: { status: 'APPROVED', approvedAt: new Date() }
     });
 
-    sendSuccess(res, result);
+    await createNotification({
+      userId: order.worker.userId,
+      type: 'WORK_APPROVED',
+      title: 'Work approved',
+      body: `The customer approved "${milestone.title}" for "${order.job.title}". You can expect the payment now.`,
+      metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, milestoneId: milestone.id },
+      dedupeKey: `work-approved:${milestone.id}`
+    });
+
+    sendSuccess(res, updated);
   } catch (err) {
     next(err);
   }
@@ -505,7 +502,10 @@ mobileOrdersRouter.post(
   validate({ body: revisionSchema }),
   async (req, res, next) => {
     try {
-      const order = await prisma.project.findUnique({ where: { id: String(req.params.orderId) } });
+      const order = await prisma.project.findUnique({
+        where: { id: String(req.params.orderId) },
+        include: { worker: { select: { userId: true } }, job: { select: { title: true } } }
+      });
       if (!order) throw new NotFoundError('Order not found');
       if (order.customerId !== req.mobileUser!.customerProfileId) {
         throw new ForbiddenError('Only the order customer can request revisions');
@@ -538,6 +538,15 @@ mobileOrdersRouter.post(
           where: { id: milestone.id },
           data: { status: 'REVISION_REQUESTED', revisionCount: { increment: 1 } }
         });
+      });
+
+      await createNotification({
+        userId: order.worker.userId,
+        type: 'REVISION_REQUESTED',
+        title: 'Changes requested',
+        body: `The customer asked for changes on "${milestone.title}" for "${order.job.title}". Open PakLabour to review the request.`,
+        metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, milestoneId: milestone.id },
+        dedupeKey: `revision-requested:${milestone.id}:${updated.revisionCount}`
       });
 
       sendSuccess(res, updated);
@@ -633,34 +642,34 @@ mobileOrdersRouter.post(
         return created;
       });
 
-      // Best-effort non-blocking NLP sentiment classification
+      // Local, API-free sentiment analysis (English lexicon). Never blocks review creation.
       try {
-        const resp = await fetch(`${env.NLP_SERVICE_URL}/analyze-sentiment`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ review_id: review.id, text: comment, rating })
+        const sentiment = analyzeReviewSentiment({ text: comment, rating });
+        await prisma.sentimentAnalysis.create({
+          data: {
+            reviewId: review.id,
+            label: sentiment.label,
+            confidence: sentiment.confidence,
+            modelVersion: sentiment.modelVersion,
+            processingTimeMs: sentiment.processingTimeMs,
+            status: 'COMPLETED',
+            analyzedAt: new Date(),
+            comparativeScore: sentiment.comparativeScore,
+            positiveWords: sentiment.positiveWords,
+            negativeWords: sentiment.negativeWords,
+            languageSupported: sentiment.languageSupported,
+            languageNote: sentiment.languageNote
+          }
         });
-        if (resp.ok) {
-          const nlp = (await resp.json()) as {
-            label: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL';
-            confidence: number;
-            model_version: string;
-            processing_time_ms: number;
-          };
-          await prisma.sentimentAnalysis.create({
-            data: {
-              reviewId: review.id,
-              label: nlp.label,
-              confidence: nlp.confidence,
-              modelVersion: nlp.model_version,
-              processingTimeMs: nlp.processing_time_ms,
-              status: 'COMPLETED',
-              analyzedAt: new Date()
-            }
-          });
-        }
       } catch {
-        // Gracefully remain unanalyzed when NLP service is unavailable
+        // A review is still valid even if local sentiment analysis fails.
+      }
+
+      // Refresh the worker's persisted ranking score from stored data.
+      try {
+        await recomputeWorkerRecommendationScore(order.workerId);
+      } catch {
+        // Ranking refresh is best-effort and must not fail the review request.
       }
 
       sendSuccess(res, review, 201);
@@ -796,21 +805,18 @@ mobileOrdersRouter.post('/bids/:bidId/reject', async (req, res, next) => {
     if (bid.job.customerId !== customerId) throw new ForbiddenError('Only the job owner can reject bids');
     if (bid.status !== 'PENDING') throw new ConflictError('Only pending bids can be rejected');
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const nextBid = await tx.bid.update({
-        where: { id: bidId },
-        data: { status: 'REJECTED' }
-      });
-      await tx.notification.create({
-        data: {
-          userId: bid.worker.userId,
-          type: 'BID_REJECTED',
-          title: 'Proposal Not Selected',
-          body: `Your proposal for "${bid.job.title}" was not selected by the customer.`,
-          metadata: { deepLink: `/jobs/${bid.job.id}`, jobId: bid.job.id }
-        }
-      });
-      return nextBid;
+    const updated = await prisma.bid.update({
+      where: { id: bidId },
+      data: { status: 'REJECTED' }
+    });
+
+    await createNotification({
+      userId: bid.worker.userId,
+      type: 'BID_REJECTED',
+      title: 'Proposal Not Selected',
+      body: `Your proposal for "${bid.job.title}" was not selected by the customer.`,
+      metadata: { deepLink: `/jobs/${bid.job.id}`, jobId: bid.job.id },
+      dedupeKey: `bid-rejected:${bid.id}`
     });
 
     sendSuccess(res, updated);

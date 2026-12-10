@@ -4,9 +4,12 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/constants/pakistani_cities.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
+import '../../../../core/widgets/location_picker.dart';
 import '../../../../shared/models/marketplace_models.dart';
 import '../../../projects/data/marketplace_repository.dart';
+import '../../../storage/data/upload_service.dart';
 
 class PostJobScreen extends ConsumerStatefulWidget {
   const PostJobScreen({super.key});
@@ -28,6 +31,8 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
   String _city = 'Lahore';
   String? _selectedCategoryId;
   List<CategoryModel> _categories = [];
+  final List<StoredFile> _jobImages = [];
+  LocationResult? _location;
   bool _submitting = false;
   String? _error;
 
@@ -84,9 +89,13 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
             budgetMinPkr: double.tryParse(_budgetMinCtrl.text.trim()),
             city: _city,
             area: _areaCtrl.text.trim(),
+            address: _location?.displayText,
+            latitude: _location?.latitude,
+            longitude: _location?.longitude,
             workersNeeded: int.tryParse(_workersCountCtrl.text.trim()) ?? 1,
             estimatedDurationDays: int.tryParse(_daysCtrl.text.trim()),
             isDraft: isDraft,
+            imageUrls: _jobImages.map((f) => f.url).toList(),
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -156,6 +165,17 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
                               hintText: 'Example: 2 bathrooms floor and wall tiles, material already bought.',
                             ),
                           ),
+                          const SizedBox(height: 16),
+                          ImageUploadField(
+                            category: StorageCategory.jobImage,
+                            label: 'Site Photos (optional)',
+                            maxFiles: 5,
+                            onChanged: (files) {
+                              _jobImages
+                                ..clear()
+                                ..addAll(files);
+                            },
+                          ),
                         ],
                       ),
                     1 => Column(
@@ -182,7 +202,27 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
                         children: [
                           const Text('Where is the construction site?',
                               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Set the exact site location so nearby workers get your job alert.',
+                            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                          ),
                           const SizedBox(height: 12),
+                          LocationPickerField(
+                            label: 'Job Site Location',
+                            value: _location,
+                            onChanged: (res) => setState(() {
+                              _location = res;
+                              final matched = res.city?.toLowerCase().trim();
+                              if (matched != null) {
+                                final match = PakistaniCities.majorCities
+                                    .where((c) => c.toLowerCase() == matched)
+                                    .toList();
+                                if (match.isNotEmpty) _city = match.first;
+                              }
+                            }),
+                          ),
+                          const SizedBox(height: 14),
                           DropdownButtonFormField<String>(
                             initialValue: _city,
                             decoration: const InputDecoration(labelText: 'City'),
@@ -227,7 +267,7 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
                                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                               const SizedBox(height: 12),
                               Text('Title: ${_titleCtrl.text}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                              Text('Location: $_city ${_areaCtrl.text}'),
+                              Text('Location: ${_location?.displayText ?? '$_city ${_areaCtrl.text}'}'),
                               Text(
                                 'Budget: ${CurrencyFormatter.formatPkr(double.tryParse(_budgetMaxCtrl.text) ?? 0)}',
                               ),

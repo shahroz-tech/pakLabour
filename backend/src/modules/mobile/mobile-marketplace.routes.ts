@@ -4,18 +4,11 @@ import { z } from 'zod';
 import { prisma } from '../../config/prisma';
 import { requireMobileAuth } from '../../middleware/mobileAuth';
 import { validate } from '../../middleware/validate';
+import { notifyWorkersOfNewJob } from '../notifications/notification.service';
+import { recomputeWorkerRecommendationScore } from '../ranking/ranking.service';
+import { haversineKm } from '../../utils/geo';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { sendSuccess } from '../../utils/response';
-
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 const workersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -82,6 +75,8 @@ const updateWorkerProfileSchema = z.object({
   hourlyRatePkr: z.coerce.number().positive().optional(),
   availability: z.nativeEnum(WorkerAvailability).optional(),
   serviceRadiusKm: z.coerce.number().int().min(1).max(200).optional(),
+  jobAlertsEnabled: z.boolean().optional(),
+  alertCategoryIds: z.array(z.string().min(1)).optional(),
   latitude: z.coerce.number().optional(),
   longitude: z.coerce.number().optional(),
   portfolioUrls: z.array(z.string().url()).optional(),
@@ -264,6 +259,22 @@ mobileMarketplaceRouter.get('/workers/:id', async (req, res, next) => {
   }
 });
 
+mobileMarketplaceRouter.get('/workers/me/profile', requireMobileAuth, async (req, res, next) => {
+  try {
+    const workerId = req.mobileUser!.workerProfileId;
+    if (!workerId) throw new ForbiddenError('Worker profile is required');
+
+    const wp = await prisma.workerProfile.findUnique({
+      where: { id: workerId },
+      include: { skills: { select: { skillId: true } } }
+    });
+    if (!wp) throw new NotFoundError('Worker profile not found');
+    sendSuccess(res, wp);
+  } catch (err) {
+    next(err);
+  }
+});
+
 mobileMarketplaceRouter.patch(
   '/workers/me/profile',
   requireMobileAuth,
@@ -291,6 +302,13 @@ mobileMarketplaceRouter.patch(
         }
         return wp;
       });
+
+      // Skills / experience may have changed — refresh the ranking score.
+      try {
+        await recomputeWorkerRecommendationScore(workerId);
+      } catch {
+        // Ranking refresh is best-effort and must not fail the profile update.
+      }
 
       sendSuccess(res, updated);
     } catch (err) {
@@ -470,6 +488,17 @@ mobileMarketplaceRouter.post('/jobs', requireMobileAuth, validate({ body: create
       return created;
     });
 
+    if (!job.isDraft) {
+      await notifyWorkersOfNewJob({
+        id: job.id,
+        title: job.title,
+        city: job.city,
+        categoryId: job.categoryId,
+        latitude: job.latitude,
+        longitude: job.longitude
+      });
+    }
+
     sendSuccess(res, job, 201);
   } catch (err) {
     next(err);
@@ -591,6 +620,17 @@ mobileMarketplaceRouter.patch('/jobs/:id', requireMobileAuth, validate({ body: u
       }
       return nextJob;
     });
+
+    if (existing.isDraft && fields.isDraft === false) {
+      await notifyWorkersOfNewJob({
+        id: updated.id,
+        title: updated.title,
+        city: updated.city,
+        categoryId: updated.categoryId,
+        latitude: updated.latitude,
+        longitude: updated.longitude
+      });
+    }
 
     sendSuccess(res, updated);
   } catch (err) {

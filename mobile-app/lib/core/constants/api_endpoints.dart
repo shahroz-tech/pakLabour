@@ -53,11 +53,33 @@ class ApiEndpoints {
   static const String workerEarnings = '/worker/earnings';
   static const String workerWithdrawals = '/worker/withdrawals';
 
+  // Direct (peer-to-peer) payments — no escrow, no wallet
+  static const String workerPaymentMethods = '/worker/payment-methods';
+  static String workerPaymentMethod(String id) => '/worker/payment-methods/$id';
+  static String orderPaymentMethods(String orderId) => '/orders/$orderId/payment-methods';
+  static String orderPayments(String orderId) => '/orders/$orderId/payments';
+  static String reportOrderPayment(String orderId) => '/orders/$orderId/payments/report';
+  static String confirmOrderPayment(String orderId, String paymentId) =>
+      '/orders/$orderId/payments/$paymentId/confirm';
+  static String disputeOrderPayment(String orderId, String paymentId) =>
+      '/orders/$orderId/payments/$paymentId/dispute';
+
+  // Storage (Cloudflare R2 via backend — presigned uploads)
+  static const String storageUploads = '/storage/uploads';
+  static String storageConfirm(String fileId) => '/storage/uploads/$fileId/confirm';
+  static const String storageFiles = '/storage/files';
+  static String storageFile(String fileId) => '/storage/files/$fileId';
+  static String storageFileContent(String fileId) => '/storage/files/$fileId/content';
+
   // Comms, Notifications, Content & Support
   static const String conversations = '/conversations';
+  static const String directConversation = '/conversations/direct';
   static String conversationMessages(String id) => '/conversations/$id/messages';
+  static String conversationRead(String id) => '/conversations/$id/read';
   static const String notifications = '/notifications';
   static String markNotificationRead(String id) => '/notifications/$id/read';
+  static const String notificationsReadAll = '/notifications/read-all';
+  static const String notificationsUnreadCount = '/notifications/unread-count';
   static const String publicContent = '/content/public';
   static const String supportTickets = '/support/tickets';
 }

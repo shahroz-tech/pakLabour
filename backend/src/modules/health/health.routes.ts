@@ -33,18 +33,8 @@ adminHealthRouter.get(
 
     const redis = await checkRedisHealth();
 
-    let nlpStatus: 'ok' | 'unavailable' = 'unavailable';
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 1500);
-      const response = await fetch(`${env.NLP_SERVICE_URL}/health`, { signal: controller.signal });
-      clearTimeout(timeout);
-      if (response.ok) {
-        nlpStatus = 'ok';
-      }
-    } catch {
-      nlpStatus = 'unavailable';
-    }
+    // Sentiment analysis runs locally in-process (no external NLP service).
+    const nlpStatus: 'ok' | 'unavailable' = 'ok';
 
     sendSuccess(res, {
       api: { status: 'ok' },

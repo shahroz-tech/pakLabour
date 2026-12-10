@@ -95,6 +95,7 @@ class AuthRepository {
     String? city,
     String? area,
     String? preferredLanguage,
+    String? avatarUrl,
   }) async {
     try {
       await _dio.patch(ApiEndpoints.me, data: {
@@ -102,9 +103,19 @@ class AuthRepository {
         if (city != null) 'city': city,
         if (area != null) 'address': area,
         if (preferredLanguage != null) 'preferredLanguage': preferredLanguage,
+        if (avatarUrl != null) 'avatarUrl': avatarUrl,
       });
     } catch (err) {
       throw DioClient.mapError(err);
+    }
+  }
+
+  /// Stores this device's FCM token so the backend can deliver push alerts.
+  Future<void> registerFcmToken(String token) async {
+    try {
+      await _dio.patch(ApiEndpoints.me, data: {'fcmToken': token});
+    } catch (_) {
+      // Push registration is best-effort; in-app notifications still work.
     }
   }
 

@@ -2,7 +2,7 @@
 
 **Pak-Labour** is a Fiverr-style construction labour marketplace mobile application for **Pakistan**, connecting homeowners and businesses (**Customers**) with construction artisans and contractors (**Workers**: Masons, Electricians, Plumbers, Carpenters, Painters, Tile Installers, Welders, Contractors).
 
-The mobile application connects directly to the **shared Pak-Labour backend API** (`../backend`), shared **PostgreSQL + PostGIS database**, **Socket.IO** server, and **FastAPI NLP service** (`../nlp-service`), alongside the **Next.js Admin Dashboard** (`../admin-panel`).
+The mobile application connects directly to the **shared Pak-Labour backend API** (`../backend`), shared **PostgreSQL + PostGIS database**, **Socket.IO** server, and **local sentiment-based worker ranking** (computed in-process by the backend — no external NLP API), alongside the **Next.js Admin Dashboard** (`../admin-panel`).
 
 ---
 

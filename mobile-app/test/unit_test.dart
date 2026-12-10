@@ -59,7 +59,7 @@ void main() {
   });
 
   group('OrderModel & CurrencyFormatter — PKR Ledger Math', () {
-    test('computes fundedAmountPkr and releasedAmountPkr accurately', () {
+    test('computes paid, reported and remaining amounts accurately', () {
       final order = OrderModel.fromJson({
         'id': 'ord_1',
         'orderRef': 'PL-2026-0001',
@@ -80,7 +80,8 @@ void main() {
             'title': 'Floor Levelling',
             'description': 'Prepare kitchen floor',
             'amountPkr': 15000,
-            'status': 'PAYMENT_RELEASED',
+            'status': 'APPROVED',
+            'paymentStatus': 'CONFIRMED',
             'revisionCount': 0,
             'maxRevisions': 3,
           },
@@ -90,7 +91,8 @@ void main() {
             'title': 'Tile Laying',
             'description': 'Install porcelain tiles',
             'amountPkr': 20000,
-            'status': 'IN_PROGRESS',
+            'status': 'SUBMITTED',
+            'paymentStatus': 'PAYMENT_REPORTED',
             'revisionCount': 0,
             'maxRevisions': 3,
           },
@@ -100,7 +102,8 @@ void main() {
             'title': 'Final Grout & Cleaning',
             'description': 'Grouting and inspection',
             'amountPkr': 10000,
-            'status': 'AWAITING_FUNDING',
+            'status': 'IN_PROGRESS',
+            'paymentStatus': 'UNPAID',
             'revisionCount': 0,
             'maxRevisions': 3,
           },
@@ -108,8 +111,9 @@ void main() {
       });
 
       expect(order.milestones.length, 3);
-      expect(order.fundedAmountPkr, 35000);
-      expect(order.releasedAmountPkr, 15000);
+      expect(order.paidAmountPkr, 15000);
+      expect(order.reportedAmountPkr, 20000);
+      expect(order.remainingAmountPkr, 30000);
     });
 
     test('formats PKR amounts clearly', () {

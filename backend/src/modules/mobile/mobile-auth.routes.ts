@@ -437,6 +437,7 @@ mobileAuthRouter.patch('/me', requireMobileAuth, validate({ body: updateMeSchema
         city: true,
         province: true,
         address: true,
+        avatarUrl: true,
         preferredLanguage: true
       }
     });

@@ -153,10 +153,14 @@ class MarketplaceRepository {
     double? budgetMinPkr,
     required String city,
     String? area,
+    String? address,
+    double? latitude,
+    double? longitude,
     int workersNeeded = 1,
     int experienceMinYears = 0,
     int? estimatedDurationDays,
     List<String> skillIds = const [],
+    List<String> imageUrls = const [],
     bool isDraft = false,
   }) async {
     try {
@@ -168,13 +172,46 @@ class MarketplaceRepository {
         if (budgetMinPkr != null) 'budgetMinPkr': budgetMinPkr,
         'city': city,
         if (area != null && area.isNotEmpty) 'area': area,
+        if (address != null && address.isNotEmpty) 'address': address,
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
         'workersNeeded': workersNeeded,
         'experienceMinYears': experienceMinYears,
         if (estimatedDurationDays != null) 'estimatedDurationDays': estimatedDurationDays,
         'skillIds': skillIds,
+        'imageUrls': imageUrls,
         'isDraft': isDraft,
       });
       return JobPosting.fromJson(res.data['data'] as Map<String, dynamic>);
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<MyWorkerProfile> fetchMyWorkerProfile() async {
+    try {
+      final res = await _dio.get(ApiEndpoints.workerMyProfile);
+      return MyWorkerProfile.fromJson(res.data['data'] as Map<String, dynamic>);
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<void> updateWorkerProfile({
+    int? serviceRadiusKm,
+    bool? jobAlertsEnabled,
+    List<String>? alertCategoryIds,
+    double? latitude,
+    double? longitude,
+  }) async {
+    try {
+      await _dio.patch(ApiEndpoints.workerMyProfile, data: {
+        if (serviceRadiusKm != null) 'serviceRadiusKm': serviceRadiusKm,
+        if (jobAlertsEnabled != null) 'jobAlertsEnabled': jobAlertsEnabled,
+        if (alertCategoryIds != null) 'alertCategoryIds': alertCategoryIds,
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
+      });
     } catch (err) {
       throw DioClient.mapError(err);
     }

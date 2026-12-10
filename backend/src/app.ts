@@ -44,7 +44,9 @@ import { mobileAuthRouter } from './modules/mobile/mobile-auth.routes';
 import { mobileMarketplaceRouter } from './modules/mobile/mobile-marketplace.routes';
 import { mobileOrdersRouter } from './modules/mobile/mobile-orders.routes';
 import { mobilePaymentsRouter } from './modules/mobile/mobile-payments.routes';
+import { mobileDirectPaymentsRouter } from './modules/mobile/mobile-direct-payments.routes';
 import { mobileCommsRouter } from './modules/mobile/mobile-comms.routes';
+import { adminStorageRouter, mobileStorageRouter } from './modules/storage/storage.routes';
 
 export function createApp() {
   const app = express();
@@ -124,6 +126,7 @@ export function createApp() {
   adminRouter.use('/feature-flags', featureFlagsRouter);
   adminRouter.use('/integrations', integrationsRouter);
   adminRouter.use('/scheduled-reports', scheduledReportsRouter);
+  adminRouter.use('/', adminStorageRouter);
   adminRouter.use('/', adminHealthRouter);
   adminRouter.use((_req, _res, next) => {
     next(new NotFoundError('Admin API endpoint not found', 'ROUTE_NOT_FOUND'));
@@ -135,8 +138,10 @@ export function createApp() {
   app.use('/api/v1/auth', mobileAuthRouter);
   app.use('/api/v1', mobileMarketplaceRouter);
   app.use('/api/v1', mobilePaymentsRouter);
+  app.use('/api/v1', mobileDirectPaymentsRouter);
   app.use('/api/v1', mobileOrdersRouter);
   app.use('/api/v1', mobileCommsRouter);
+  app.use('/api/v1', mobileStorageRouter);
 
   app.use((_req, _res, next) => {
     next(new NotFoundError('API endpoint not found', 'ROUTE_NOT_FOUND'));

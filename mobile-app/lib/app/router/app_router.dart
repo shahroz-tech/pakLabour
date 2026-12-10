@@ -23,7 +23,9 @@ import '../../features/projects/presentation/screens/post_job_screen.dart';
 import '../../features/proposals/presentation/screens/job_proposals_screen.dart';
 import '../../features/proposals/presentation/screens/submit_proposal_screen.dart';
 import '../../features/reviews/presentation/screens/submit_review_screen.dart';
+import '../../features/worker/presentation/screens/job_alerts_screen.dart';
 import '../../features/worker/presentation/screens/worker_home_screen.dart';
+import '../../features/worker/presentation/screens/worker_payment_methods_screen.dart';
 import '../../features/workers/presentation/screens/find_workers_screen.dart';
 import '../../features/workers/presentation/screens/worker_profile_screen.dart';
 import '../../shared/models/marketplace_models.dart';
@@ -121,6 +123,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
+      GoRoute(path: '/worker/alerts', builder: (_, __) => const JobAlertsScreen()),
+      GoRoute(path: '/worker/payment-methods', builder: (_, __) => const WorkerPaymentMethodsScreen()),
     ],
   );
 });

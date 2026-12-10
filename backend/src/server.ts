@@ -61,22 +61,73 @@ chatNamespace.use((socket, next) => {
   }
 });
 
+/** Authorizes a user to receive real-time events for a conversation (mirrors the REST rules). */
+async function userCanAccessConversation(userId: string, conversationId: string): Promise<boolean> {
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    include: {
+      participants: { select: { userId: true } },
+      job: {
+        include: {
+          project: { select: { workerId: true } },
+          bids: { select: { workerId: true } }
+        }
+      }
+    }
+  });
+  if (!conversation) return false;
+  if (conversation.type === 'DIRECT') {
+    return conversation.participants.some((p) => p.userId === userId);
+  }
+  if (!conversation.job) return false;
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      customerProfile: { select: { id: true } },
+      workerProfile: { select: { id: true } }
+    }
+  });
+  if (!user) return false;
+
+  const customerProfileId = user.customerProfile?.id ?? null;
+  const workerProfileId = user.workerProfile?.id ?? null;
+  if (customerProfileId && conversation.job.customerId === customerProfileId) return true;
+  if (workerProfileId) {
+    if (conversation.job.project?.workerId === workerProfileId) return true;
+    if (conversation.job.bids.some((b) => b.workerId === workerProfileId)) return true;
+  }
+  return false;
+}
+
 chatNamespace.on('connection', (socket) => {
-  socket.on('join_conversation', (conversationId: string) => {
-    if (typeof conversationId === 'string' && conversationId.length > 0) {
+  const userId = socket.data.userId as string;
+
+  socket.on('join_conversation', async (conversationId: string) => {
+    if (typeof conversationId !== 'string' || conversationId.length === 0) return;
+    try {
+      const allowed = await userCanAccessConversation(userId, conversationId);
+      if (!allowed) {
+        socket.emit('chat:error', { conversationId, message: 'Not authorized' });
+        return;
+      }
       void socket.join(`conv:${conversationId}`);
+    } catch (err) {
+      logger.error({ err, conversationId }, 'Failed to authorize conversation join');
     }
   });
 
   socket.on('send_message', (payload: { conversationId: string; body: string }) => {
-    if (payload?.conversationId && payload?.body) {
-      chatNamespace.to(`conv:${payload.conversationId}`).emit('chat:message', {
-        conversationId: payload.conversationId,
-        senderId: socket.data.userId,
-        body: payload.body,
-        createdAt: new Date().toISOString()
-      });
-    }
+    // Only relay from sockets that already joined (and were authorized for) the room.
+    if (!payload?.conversationId || !payload?.body) return;
+    const room = `conv:${payload.conversationId}`;
+    if (!socket.rooms.has(room)) return;
+    chatNamespace.to(room).emit('chat:message', {
+      conversationId: payload.conversationId,
+      senderId: userId,
+      body: payload.body,
+      createdAt: new Date().toISOString()
+    });
   });
 });
 

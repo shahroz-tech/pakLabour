@@ -102,6 +102,14 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(user: current.copyWith(activeRole: updatedRole));
   }
 
+  /// Persists a new avatar URL on the backend and reflects it in local state.
+  Future<void> setAvatar(String avatarUrl) async {
+    final current = state.user;
+    if (current == null) return;
+    await _repo.updateProfile(avatarUrl: avatarUrl);
+    state = state.copyWith(user: current.copyWith(avatarUrl: avatarUrl));
+  }
+
   Future<void> logout() async {
     await _repo.logout();
     state = const AuthState(initialized: true);
