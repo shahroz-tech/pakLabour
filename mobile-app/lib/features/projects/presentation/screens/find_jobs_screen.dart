@@ -29,6 +29,12 @@ class _FindJobsScreenState extends ConsumerState<FindJobsScreen> {
     _fetch();
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _fetch() async {
     setState(() => {_loading = true, _error = null});
     try {

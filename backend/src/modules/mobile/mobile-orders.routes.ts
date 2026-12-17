@@ -266,7 +266,9 @@ mobileOrdersRouter.post(
                 description: m.description,
                 deliverables: m.deliverables,
                 amountPkr: m.amountPkr,
-                status: 'IN_PROGRESS',
+                // First milestone starts active; subsequent milestones stay locked (DRAFT)
+                // until the prior milestone is work-approved AND payment-confirmed.
+                status: idx === 0 ? 'IN_PROGRESS' : 'DRAFT',
                 paymentStatus: 'UNPAID',
                 expectedEndDate: m.expectedCompletionDate ? new Date(m.expectedCompletionDate) : null
               }))
@@ -372,6 +374,23 @@ mobileOrdersRouter.post('/orders/:orderId/milestones/:milestoneId/start', async 
       where: { id: String(req.params.milestoneId), projectId: order.id }
     });
     if (!milestone) throw new NotFoundError('Milestone not found');
+    if (milestone.sequenceNumber && milestone.sequenceNumber > 1) {
+      const priorUnfinished = await prisma.projectMilestone.findFirst({
+        where: {
+          projectId: order.id,
+          sequenceNumber: { lt: milestone.sequenceNumber },
+          OR: [
+            { status: { notIn: ['APPROVED', 'PAYMENT_RELEASED'] } },
+            { paymentStatus: { not: 'CONFIRMED' } }
+          ]
+        }
+      });
+      if (priorUnfinished) {
+        throw new ConflictError(
+          'Complete work approval and confirm payment for the previous milestone before starting the next milestone.'
+        );
+      }
+    }
     if (!['IN_PROGRESS', 'FUNDED'].includes(milestone.status)) {
       throw new ConflictError('This part of the job is not ready to start.');
     }
@@ -415,6 +434,23 @@ mobileOrdersRouter.post(
         where: { id: String(req.params.milestoneId), projectId: order.id }
       });
       if (!milestone) throw new NotFoundError('Milestone not found');
+      if (milestone.sequenceNumber && milestone.sequenceNumber > 1) {
+        const priorUnfinished = await prisma.projectMilestone.findFirst({
+          where: {
+            projectId: order.id,
+            sequenceNumber: { lt: milestone.sequenceNumber },
+            OR: [
+              { status: { notIn: ['APPROVED', 'PAYMENT_RELEASED'] } },
+              { paymentStatus: { not: 'CONFIRMED' } }
+            ]
+          }
+        });
+        if (priorUnfinished) {
+          throw new ConflictError(
+            'Complete work approval and confirm payment for the previous milestone before submitting this milestone.'
+          );
+        }
+      }
       if (!['FUNDED', 'IN_PROGRESS', 'REVISION_REQUESTED'].includes(milestone.status)) {
         throw new ConflictError('This part of the job cannot be submitted right now.');
       }

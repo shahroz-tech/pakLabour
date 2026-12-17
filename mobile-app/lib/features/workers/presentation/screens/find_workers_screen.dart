@@ -37,6 +37,12 @@ class _FindWorkersScreenState extends ConsumerState<FindWorkersScreen> {
     _fetch();
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _fetch() async {
     setState(() {
       _loading = true;

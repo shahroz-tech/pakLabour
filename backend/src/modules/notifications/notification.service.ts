@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { logger } from '../../config/logger';
 import { boundingBox, haversineKm } from '../../utils/geo';
-import { sendPushNotification } from './push.service';
+import { sendMulticastPushNotification } from './push.service';
 
 export interface CreateNotificationInput {
   userId: string;
@@ -14,10 +14,38 @@ export interface CreateNotificationInput {
   dedupeKey?: string;
 }
 
+function channelForType(type: string): string {
+  if (type === 'NEW_MESSAGE' || type === 'NEW_VOICE_MESSAGE') return 'paklabour_messages';
+  if (type === 'NEW_JOB_NEARBY') return 'paklabour_jobs';
+  return 'paklabour_orders';
+}
+
+function buildLockScreenSafePushText(
+  input: CreateNotificationInput,
+  allowMessagePreview: boolean
+): { title: string; body: string } {
+  const meta =
+    input.metadata && typeof input.metadata === 'object' && !Array.isArray(input.metadata)
+      ? (input.metadata as Record<string, unknown>)
+      : {};
+  const isPrivateMsg =
+    meta.isPrivateMessage === true ||
+    input.type === 'NEW_MESSAGE' ||
+    input.type === 'NEW_VOICE_MESSAGE';
+
+  if (isPrivateMsg && !allowMessagePreview) {
+    if (input.type === 'NEW_VOICE_MESSAGE') {
+      return { title: 'Pak-Labour', body: 'You have received a new voice message.' };
+    }
+    return { title: 'Pak-Labour', body: 'You have received a new message.' };
+  }
+  return { title: input.title, body: input.body };
+}
+
 /**
- * Persists an in-app notification and best-effort pushes it to the user's
- * devices. Any failure (including a duplicate dedupeKey) is swallowed so that
- * notification problems can never break the primary business operation.
+ * Persists an in-app notification and best-effort pushes it to all active
+ * registered devices of the user. Any failure (including duplicate dedupeKey)
+ * is swallowed so notification errors never break primary business operations.
  */
 export async function createNotification(input: CreateNotificationInput) {
   try {
@@ -40,22 +68,61 @@ export async function createNotification(input: CreateNotificationInput) {
       }
     });
 
-    // Best-effort push; the in-app record above is already stored regardless.
+    // Best-effort multi-device push delivery
     try {
       const user = await prisma.user.findUnique({
         where: { id: input.userId },
-        select: { fcmToken: true }
+        select: {
+          fcmToken: true,
+          pushEnabled: true,
+          messagePreviewOnLockScreen: true,
+          deviceTokens: {
+            where: { isActive: true },
+            select: { token: true }
+          }
+        }
       });
-      if (user?.fcmToken) {
-        await sendPushNotification({
-          token: user.fcmToken,
-          title: input.title,
-          body: input.body,
-          data: { type: input.type }
-        });
+
+      if (user && user.pushEnabled) {
+        const tokens = new Set<string>(user.deviceTokens.map((d) => d.token));
+        if (user.fcmToken) tokens.add(user.fcmToken);
+
+        if (tokens.size > 0) {
+          const metaObj =
+            input.metadata && typeof input.metadata === 'object' && !Array.isArray(input.metadata)
+              ? (input.metadata as Record<string, unknown>)
+              : {};
+          const pushText = buildLockScreenSafePushText(input, user.messagePreviewOnLockScreen);
+
+          const result = await sendMulticastPushNotification({
+            tokens: [...tokens],
+            title: pushText.title,
+            body: pushText.body,
+            channelId: channelForType(input.type),
+            collapseKey: input.dedupeKey,
+            data: {
+              notificationId: notification.id,
+              type: input.type,
+              ...metaObj
+            }
+          });
+
+          if (result.invalidTokens.length > 0) {
+            await prisma.deviceToken.updateMany({
+              where: { token: { in: result.invalidTokens } },
+              data: { isActive: false }
+            });
+            if (user.fcmToken && result.invalidTokens.includes(user.fcmToken)) {
+              await prisma.user.update({
+                where: { id: input.userId },
+                data: { fcmToken: null }
+              });
+            }
+          }
+        }
       }
-    } catch {
-      // ignore push failures
+    } catch (pushErr) {
+      logger.debug({ err: pushErr, userId: input.userId }, 'Push delivery failed after in-app save');
     }
 
     return notification;
@@ -118,7 +185,7 @@ export async function notifyWorkersOfNewJob(job: JobAlertInput): Promise<number>
         userId: worker.userId,
         type: 'NEW_JOB_NEARBY',
         title: 'New job near you',
-        body: `New construction job near your location: "${job.title}". Open PakLabour to view details.`,
+        body: `A new job is available near your selected location: "${job.title}".`,
         metadata: { deepLink: `/jobs/${job.id}`, jobId: job.id, city: job.city },
         dedupeKey: `job-nearby:${job.id}:${worker.id}`
       })

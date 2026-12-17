@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/providers.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../shared/models/marketplace_models.dart';
+import '../../chat/data/chat_local_store.dart';
+import '../../chat/data/chat_sync_service.dart';
 import '../data/auth_repository.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -43,19 +46,30 @@ class AuthState {
 }
 
 class AuthController extends StateNotifier<AuthState> {
-  AuthController(this._repo) : super(const AuthState());
+  AuthController(this._repo, {ChatLocalStore? chatLocalStore, ChatSyncService? chatSync})
+      : _chatLocalStore = chatLocalStore,
+        _chatSync = chatSync,
+        super(const AuthState());
 
   final AuthRepository _repo;
+  final ChatLocalStore? _chatLocalStore;
+  final ChatSyncService? _chatSync;
 
   Future<void> initialize() async {
     final user = await _repo.restoreSession();
     state = AuthState(user: user, initialized: true);
+    if (user != null) {
+      _chatSync?.startConnectivitySync(user.id);
+    }
   }
 
   Future<bool> login(String identifier, String password) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final user = await _repo.login(identifier: identifier, password: password);
+      // Clear any leftover local chat caches from a different account before activating.
+      await _chatLocalStore?.clearAllChatCaches();
+      _chatSync?.startConnectivitySync(user.id);
       state = AuthState(user: user, initialized: true, isLoading: false);
       return true;
     } catch (err) {
@@ -86,6 +100,8 @@ class AuthController extends StateNotifier<AuthState> {
         area: area,
         preferredLanguage: preferredLanguage,
       );
+      await _chatLocalStore?.clearAllChatCaches();
+      _chatSync?.startConnectivitySync(user.id);
       state = AuthState(user: user, initialized: true, isLoading: false);
       return true;
     } catch (err) {
@@ -111,11 +127,36 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    final userId = state.user?.id;
+    _chatSync?.stopConnectivitySync();
+    final fcmToken = PushNotificationService.instance.currentToken;
+    if (fcmToken != null && fcmToken.isNotEmpty) {
+      await _repo.unregisterFcmToken(fcmToken);
+    }
     await _repo.logout();
+    if (userId != null) {
+      await _chatLocalStore?.clearUserCache(userId);
+    }
+    await _chatLocalStore?.clearAllChatCaches();
+    state = const AuthState(initialized: true);
+  }
+
+  Future<void> deleteAccount() async {
+    final userId = state.user?.id;
+    _chatSync?.stopConnectivitySync();
+    await _repo.deleteAccount();
+    if (userId != null) {
+      await _chatLocalStore?.clearUserCache(userId);
+    }
+    await _chatLocalStore?.clearAllChatCaches();
     state = const AuthState(initialized: true);
   }
 }
 
 final authControllerProvider = StateNotifierProvider<AuthController, AuthState>((ref) {
-  return AuthController(ref.watch(authRepositoryProvider));
+  return AuthController(
+    ref.watch(authRepositoryProvider),
+    chatLocalStore: ref.watch(chatLocalStoreProvider),
+    chatSync: ref.watch(chatSyncServiceProvider),
+  );
 });

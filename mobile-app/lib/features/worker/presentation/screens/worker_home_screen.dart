@@ -35,6 +35,11 @@ class WorkerHomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text('${l10n.t('app_name')} — ${user?.fullName ?? ''}'),
         actions: [
+          IconButton(
+            tooltip: 'Messages',
+            onPressed: () => context.push('/messages'),
+            icon: const Icon(Icons.chat_bubble_outline),
+          ),
           const NotificationBellButton(),
         ],
       ),

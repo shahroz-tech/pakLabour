@@ -22,6 +22,9 @@ import {
   fileIdParamsSchema,
   listFilesQuerySchema
 } from './storage.schemas';
+import {
+  DOWNLOAD_URL_TTL_SECONDS
+} from './storage.constants';
 import type { StorageCategory } from './storage.constants';
 
 function baseUrlOf(req: Request): string {
@@ -174,6 +177,27 @@ function buildStorageRouter(resolveRequester: (req: Request) => Requester, optio
       }
       const target = await resolveContentTargetUrl(asset);
       res.redirect(302, target);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Authorized JSON signed-URL endpoint (used by native audio/media players
+  // that should play directly from a short-lived presigned R2 URL without
+  // forwarding JWT Authorization headers across redirects).
+  router.get('/storage/files/:fileId/signed-url', validate({ params: fileIdParamsSchema }), async (req, res, next) => {
+    try {
+      const asset = await prisma.fileAsset.findUnique({ where: { id: String(req.params.fileId) } });
+      if (!asset || asset.status !== 'UPLOADED') {
+        throw new NotFoundError('File not found');
+      }
+      const requester = resolveRequester(req);
+      const allowed = await canReadFile(asset, requester);
+      if (!allowed) {
+        throw new ForbiddenError('You do not have permission to access this file');
+      }
+      const target = await resolveContentTargetUrl(asset);
+      sendSuccess(res, { url: target, expiresIn: DOWNLOAD_URL_TTL_SECONDS });
     } catch (err) {
       next(err);
     }

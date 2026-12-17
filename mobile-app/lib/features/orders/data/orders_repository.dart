@@ -242,6 +242,8 @@ class OrdersRepository {
     required String accountTitle,
     required String accountNumber,
     String? bankName,
+    String? qrImageUrl,
+    bool ownershipConfirmed = true,
     bool isDefault = false,
   }) async {
     try {
@@ -250,7 +252,33 @@ class OrdersRepository {
         'accountTitle': accountTitle,
         'accountNumber': accountNumber,
         if (bankName != null && bankName.isNotEmpty) 'bankName': bankName,
+        if (qrImageUrl != null && qrImageUrl.isNotEmpty) 'qrImageUrl': qrImageUrl,
+        'ownershipConfirmed': ownershipConfirmed,
         'isDefault': isDefault,
+      });
+      return WorkerPaymentMethodModel.fromJson(res.data['data'] as Map<String, dynamic>);
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<WorkerPaymentMethodModel> updateWorkerPaymentMethod({
+    required String id,
+    String? accountTitle,
+    String? accountNumber,
+    String? bankName,
+    String? qrImageUrl,
+    bool? ownershipConfirmed,
+    bool? isDefault,
+  }) async {
+    try {
+      final res = await _dio.patch(ApiEndpoints.workerPaymentMethod(id), data: {
+        if (accountTitle != null) 'accountTitle': accountTitle,
+        if (accountNumber != null) 'accountNumber': accountNumber,
+        if (bankName != null) 'bankName': bankName,
+        if (qrImageUrl != null) 'qrImageUrl': qrImageUrl,
+        if (ownershipConfirmed != null) 'ownershipConfirmed': ownershipConfirmed,
+        if (isDefault != null) 'isDefault': isDefault,
       });
       return WorkerPaymentMethodModel.fromJson(res.data['data'] as Map<String, dynamic>);
     } catch (err) {
@@ -299,16 +327,17 @@ class OrdersRepository {
     required String orderId,
     String? milestoneId,
     required String method,
-    double? amountPkr,
+    String? transactionRef,
     String? note,
+    String? idempotencyKey,
   }) async {
     try {
       final res = await _dio.post(ApiEndpoints.reportOrderPayment(orderId), data: {
         if (milestoneId != null) 'milestoneId': milestoneId,
         'method': method,
-        if (amountPkr != null) 'amountPkr': amountPkr,
+        if (transactionRef != null && transactionRef.isNotEmpty) 'transactionRef': transactionRef,
         if (note != null && note.isNotEmpty) 'note': note,
-        'idempotencyKey': _uuid.v4(),
+        'idempotencyKey': idempotencyKey ?? _uuid.v4(),
       });
       return DirectPaymentModel.fromJson(res.data['data'] as Map<String, dynamic>);
     } catch (err) {
@@ -331,9 +360,24 @@ class OrdersRepository {
   Future<void> disputeOrderPayment({
     required String orderId,
     required String paymentId,
+    String? reason,
   }) async {
     try {
-      await _dio.post(ApiEndpoints.disputeOrderPayment(orderId, paymentId));
+      await _dio.post(
+        ApiEndpoints.disputeOrderPayment(orderId, paymentId),
+        data: {if (reason != null && reason.isNotEmpty) 'reason': reason},
+      );
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<void> cancelOrderPayment({
+    required String orderId,
+    required String paymentId,
+  }) async {
+    try {
+      await _dio.post(ApiEndpoints.cancelOrderPayment(orderId, paymentId));
     } catch (err) {
       throw DioClient.mapError(err);
     }

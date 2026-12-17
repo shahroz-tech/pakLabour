@@ -15,9 +15,11 @@ class StorageCategory {
   static const String customerProfile = 'customer-profile';
   static const String workerProfile = 'worker-profile';
   static const String workerPortfolio = 'worker-portfolio';
+  static const String workerPaymentQr = 'worker-payment-qr';
   static const String jobImage = 'job-image';
   static const String workEvidence = 'work-evidence';
   static const String chatAttachment = 'chat-attachment';
+  static const String chatVoice = 'chat-voice';
   static const String document = 'document';
 }
 
@@ -74,6 +76,13 @@ class UploadService {
     'heic': 'image/heic',
     'heif': 'image/heif',
     'pdf': 'application/pdf',
+    'm4a': 'audio/mp4',
+    'mp4': 'audio/mp4',
+    'aac': 'audio/aac',
+    'mp3': 'audio/mpeg',
+    'ogg': 'audio/ogg',
+    'webm': 'audio/webm',
+    'wav': 'audio/wav',
   };
 
   /// Resolves a MIME type from a filename extension (defaults to JPEG).
@@ -92,9 +101,31 @@ class UploadService {
     String? entityId,
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
+  }) {
+    return uploadFile(
+      file: file,
+      category: category,
+      filename: filename,
+      entityType: entityType,
+      entityId: entityId,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Generic R2 presigned upload + confirmation for images, documents, or audio.
+  Future<StoredFile> uploadFile({
+    required File file,
+    required String category,
+    String? filename,
+    String? contentTypeOverride,
+    String? entityType,
+    String? entityId,
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
   }) async {
     final name = filename ?? _basename(file.path);
-    final contentType = mimeFor(name);
+    final contentType = contentTypeOverride ?? mimeFor(name);
     final bytes = await file.readAsBytes();
 
     var intent = await _createIntent(
@@ -155,6 +186,18 @@ class UploadService {
   Future<void> delete(String fileId) async {
     try {
       await _dio.delete(ApiEndpoints.storageFile(fileId));
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  /// Resolves a short-lived presigned download URL for a private file (e.g.
+  /// voice messages or QR codes) after backend participant authorization.
+  Future<String> getSignedUrl(String fileId) async {
+    try {
+      final res = await _dio.get(ApiEndpoints.storageFileSignedUrl(fileId));
+      final data = res.data['data'] as Map<String, dynamic>;
+      return data['url'] as String;
     } catch (err) {
       throw DioClient.mapError(err);
     }

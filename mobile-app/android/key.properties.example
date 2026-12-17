@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties (never commit android/key.properties or .jks files)
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=upload
+storeFile=/absolute/path/to/paklabour-upload-key.jks
+

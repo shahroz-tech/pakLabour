@@ -27,7 +27,15 @@ const EXT_BY_MIME: Record<string, string> = {
   'image/gif': '.gif',
   'image/heic': '.heic',
   'image/heif': '.heif',
-  'application/pdf': '.pdf'
+  'application/pdf': '.pdf',
+  'audio/mp4': '.m4a',
+  'audio/m4a': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac',
+  'audio/mpeg': '.mp3',
+  'audio/ogg': '.ogg',
+  'audio/webm': '.webm',
+  'audio/wav': '.wav'
 };
 
 export interface Requester {
@@ -225,6 +233,23 @@ export async function canReadFile(asset: FileAsset, requester: Requester): Promi
       (project.customerId === requester.customerProfileId || project.workerId === requester.workerProfileId)
     ) {
       return true;
+    }
+  }
+
+  if (asset.category === 'worker-payment-qr' && requester.customerProfileId) {
+    const workerProfile = await prisma.workerProfile.findUnique({
+      where: { userId: asset.ownerId },
+      select: { id: true }
+    });
+    if (workerProfile) {
+      const acceptedOrder = await prisma.project.findFirst({
+        where: {
+          customerId: requester.customerProfileId,
+          workerId: workerProfile.id
+        },
+        select: { id: true }
+      });
+      if (acceptedOrder) return true;
     }
   }
 

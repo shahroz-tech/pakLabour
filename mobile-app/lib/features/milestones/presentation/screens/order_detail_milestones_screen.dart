@@ -141,118 +141,81 @@ class _OrderDetailMilestonesScreenState extends ConsumerState<OrderDetailMilesto
     corrCtrl.dispose();
   }
 
-  /// Customer taps "I've Paid": shows the worker's receiving details so the
-  /// money can be sent directly, then records the report.
-  Future<void> _showPaySheet(OrderModel order, MilestoneModel ms) async {
-    List<WorkerPaymentMethodModel> methods = [];
-    String? loadError;
-    try {
-      final res = await ref.read(ordersRepositoryProvider).fetchOrderPaymentMethods(order.id);
-      methods = res.methods;
-    } catch (err) {
-      loadError = err.toString();
+  /// Customer opens the dedicated direct milestone payment screen.
+  Future<void> _openDirectPaymentScreen(OrderModel order, MilestoneModel ms) async {
+    final reported = await context.push<bool>('/orders/${order.id}/milestones/${ms.id}/pay');
+    if (reported == true && mounted) {
+      _refresh();
     }
-    if (!mounted) return;
-
-    String? selectedMethodId = methods.isNotEmpty ? methods.firstWhere((m) => m.isDefault, orElse: () => methods.first).id : null;
-    final noteCtrl = TextEditingController();
-
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Pay for "${ms.title}"', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Text('Amount agreed: ${CurrencyFormatter.formatPkr(ms.amountPkr)}',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 6),
-                const Text(
-                  'Send the money to the worker directly using one of the methods below, then tap "I have paid". '
-                  'The worker will confirm when they receive it.',
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 12),
-                if (loadError != null)
-                  LabourErrorBanner(message: loadError)
-                else if (methods.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.warningSoft,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text(
-                      'The worker has not added payment details yet. Please contact them to agree how to pay.',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  )
-                else ...[
-                  const Text('Worker Payment Details', style: TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 8),
-                  ...methods.map(
-                    (m) => Card(
-                      color: selectedMethodId == m.id ? AppColors.accentAmberLight : null,
-                      child: RadioListTile<String>(
-                        value: m.id,
-                        groupValue: selectedMethodId,
-                        onChanged: (v) => setSheetState(() => selectedMethodId = v),
-                        title: Text(m.methodLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text('${m.accountTitle}\n${m.accountNumber}'),
-                        isThreeLine: true,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: 'Note (optional, e.g. transaction ID)'),
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton(
-                  onPressed: (methods.isEmpty || selectedMethodId == null)
-                      ? null
-                      : () => Navigator.of(ctx).pop(true),
-                  child: const Text("I have paid"),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (confirmed == true && selectedMethodId != null) {
-      final method = methods.firstWhere((m) => m.id == selectedMethodId);
-      await _runAction(() => ref.read(ordersRepositoryProvider).reportOrderPayment(
-            orderId: order.id,
-            milestoneId: ms.id,
-            method: method.method,
-            amountPkr: ms.amountPkr,
-            note: noteCtrl.text.trim(),
-          ));
-    }
-    noteCtrl.dispose();
   }
 
   Future<void> _confirmReceived(DirectPaymentModel payment) async {
     final ok = await showLabourConfirmDialog(
       context: context,
-      title: 'Confirm Received',
+      title: 'Confirm Payment Received',
       explanation:
-          'Confirm that you actually received ${CurrencyFormatter.formatPkr(payment.amountPkr)} in your account or in cash. '
-          'Only confirm after you have checked your account.',
+          'Confirm that you checked your own JazzCash/Easypaisa/bank account or cash and actually received '
+          '${CurrencyFormatter.formatPkr(payment.amountPkr)}. This marks the payment as Manually Confirmed.',
       confirmLabel: 'Yes, I received it',
     );
     if (!ok) return;
     await _runAction(() => ref.read(ordersRepositoryProvider).confirmOrderPayment(
+          orderId: widget.orderId,
+          paymentId: payment.id,
+        ));
+  }
+
+  Future<void> _reportNotReceived(DirectPaymentModel payment) async {
+    final reasonCtrl = TextEditingController();
+    final send = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Report Payment Not Received',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            const Text('Describe why this payment could not be verified in your wallet.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Reason (e.g. No SMS or balance received)'),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Report Payment Not Received'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (send == true) {
+      await _runAction(() => ref.read(ordersRepositoryProvider).disputeOrderPayment(
+            orderId: widget.orderId,
+            paymentId: payment.id,
+            reason: reasonCtrl.text.trim().isNotEmpty ? reasonCtrl.text.trim() : null,
+          ));
+    }
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _cancelReportedPayment(DirectPaymentModel payment) async {
+    final ok = await showLabourConfirmDialog(
+      context: context,
+      title: 'Cancel Payment Report',
+      explanation: 'Cancel your pending payment report so you can re-enter the method or transaction reference?',
+      confirmLabel: 'Cancel Report',
+      destructive: true,
+    );
+    if (!ok) return;
+    await _runAction(() => ref.read(ordersRepositoryProvider).cancelOrderPayment(
           orderId: widget.orderId,
           paymentId: payment.id,
         ));
@@ -352,6 +315,7 @@ class _OrderDetailMilestonesScreenState extends ConsumerState<OrderDetailMilesto
                 final pendingPayments = payments
                     .where((p) => p.milestoneId == ms.id && p.status == 'PAYMENT_REPORTED')
                     .toList();
+                final msPayments = payments.where((p) => p.milestoneId == ms.id).toList();
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _MilestoneCard(
@@ -359,6 +323,7 @@ class _OrderDetailMilestonesScreenState extends ConsumerState<OrderDetailMilesto
                     isWorker: isWorker,
                     busy: _busy,
                     pendingPayments: pendingPayments,
+                    paymentHistory: msPayments,
                     onSubmit: () => _showSubmitWorkSheet(ms),
                     onApprove: () async {
                       final ok = await showLabourConfirmDialog(
@@ -375,8 +340,10 @@ class _OrderDetailMilestonesScreenState extends ConsumerState<OrderDetailMilesto
                           .approveMilestone(order.id, ms.id));
                     },
                     onRevision: () => _showRevisionSheet(ms),
-                    onPay: () => _showPaySheet(order, ms),
+                    onPay: () => _openDirectPaymentScreen(order, ms),
                     onConfirmReceived: _confirmReceived,
+                    onReportNotReceived: _reportNotReceived,
+                    onCancelPaymentReport: _cancelReportedPayment,
                     onDispute: () => _showDisputeSheet(ms),
                   ),
                 );
@@ -433,11 +400,14 @@ class _MilestoneCard extends StatelessWidget {
     required this.isWorker,
     required this.busy,
     required this.pendingPayments,
+    required this.paymentHistory,
     required this.onSubmit,
     required this.onApprove,
     required this.onRevision,
     required this.onPay,
     required this.onConfirmReceived,
+    required this.onReportNotReceived,
+    required this.onCancelPaymentReport,
     required this.onDispute,
   });
 
@@ -445,11 +415,14 @@ class _MilestoneCard extends StatelessWidget {
   final bool isWorker;
   final bool busy;
   final List<DirectPaymentModel> pendingPayments;
+  final List<DirectPaymentModel> paymentHistory;
   final VoidCallback onSubmit;
   final VoidCallback onApprove;
   final VoidCallback onRevision;
   final VoidCallback onPay;
   final Future<void> Function(DirectPaymentModel) onConfirmReceived;
+  final Future<void> Function(DirectPaymentModel) onReportNotReceived;
+  final Future<void> Function(DirectPaymentModel) onCancelPaymentReport;
   final VoidCallback onDispute;
 
   @override
@@ -457,6 +430,7 @@ class _MilestoneCard extends StatelessWidget {
     final ms = milestone;
     final workApproved = ms.isWorkApproved;
     final canPay = !isWorker && workApproved && ms.paymentStatus == 'UNPAID' && !ms.isPaid;
+    final isLocked = ms.status == 'DRAFT';
 
     return Card(
       child: Padding(
@@ -480,15 +454,69 @@ class _MilestoneCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
               children: [
-                LabourStatusBadge(status: ms.status),
-                const SizedBox(width: 6),
-                _PaymentChip(paymentStatus: ms.paymentStatus),
+                LabourStatusBadge(status: isLocked ? 'LOCKED' : ms.status),
+                _PaymentChip(
+                  paymentStatus: (workApproved && ms.paymentStatus == 'UNPAID')
+                      ? 'AWAITING_PAYMENT'
+                      : ms.paymentStatus,
+                ),
               ],
             ),
             const SizedBox(height: 8),
             Text(ms.description, style: const TextStyle(fontSize: 14)),
+
+            if (isLocked) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  border: Border.all(color: AppColors.border),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.lock_outline, size: 18, color: AppColors.textSecondary),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Locked until the previous milestone is approved and payment is confirmed.',
+                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            if (ms.submissions.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Text('Latest Submitted Work:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text((ms.submissions.first['notes'] as String?) ?? '', style: const TextStyle(fontSize: 13)),
+              if (((ms.submissions.first['photoUrls'] as List<dynamic>?) ?? []).isNotEmpty) ...[
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 70,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: ((ms.submissions.first['photoUrls'] as List<dynamic>?) ?? [])
+                        .map((u) => Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: AuthImage(url: u.toString(), width: 70, height: 70),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ),
+              ],
+            ],
 
             // ----- Worker actions -----
             if (isWorker && ['IN_PROGRESS', 'FUNDED', 'REVISION_REQUESTED'].contains(ms.status)) ...[
@@ -496,7 +524,7 @@ class _MilestoneCard extends StatelessWidget {
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: AppColors.accentAmber),
                 onPressed: busy ? null : onSubmit,
-                child: const Text('Submit Completed Work'),
+                child: const Text('Submit Milestone'),
               ),
             ],
             if (isWorker && pendingPayments.isNotEmpty) ...[
@@ -511,15 +539,23 @@ class _MilestoneCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Customer says they paid ${CurrencyFormatter.formatPkr(pendingPayments.first.amountPkr)} '
-                      'via ${pendingPayments.first.methodLabel}. Check your account, then confirm.',
+                      'Customer reported paying ${CurrencyFormatter.formatPkr(pendingPayments.first.amountPkr)} '
+                      'via ${pendingPayments.first.methodLabel}.'
+                      '${pendingPayments.first.transactionRef != null ? '\nRef: ${pendingPayments.first.transactionRef}' : ''}'
+                      '\nCheck your own wallet before confirming.',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(backgroundColor: AppColors.successGreen),
                       onPressed: busy ? null : () => onConfirmReceived(pendingPayments.first),
-                      child: const Text('Confirm I Received Payment'),
+                      child: const Text('Confirm Payment Received'),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(foregroundColor: AppColors.errorRed),
+                      onPressed: busy ? null : () => onReportNotReceived(pendingPayments.first),
+                      child: const Text('Report Payment Not Received'),
                     ),
                   ],
                 ),
@@ -545,7 +581,7 @@ class _MilestoneCard extends StatelessWidget {
               ElevatedButton.icon(
                 onPressed: busy ? null : onPay,
                 icon: const Icon(Icons.payments_outlined),
-                label: Text('Pay ${CurrencyFormatter.formatPkr(ms.amountPkr)} & Mark as Paid'),
+                label: Text('Pay ${CurrencyFormatter.formatPkr(ms.amountPkr)} Directly'),
               ),
             ],
             if (!isWorker && ms.isPaymentReported) ...[
@@ -556,32 +592,69 @@ class _MilestoneCard extends StatelessWidget {
                   color: AppColors.accentAmberLight,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Text(
-                  'You marked this as paid. Waiting for the worker to confirm they received it.',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Payment reported. Waiting for the worker to check their wallet and confirm receipt.',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    if (pendingPayments.isNotEmpty)
+                      TextButton(
+                        onPressed: busy ? null : () => onCancelPaymentReport(pendingPayments.first),
+                        child: const Text('Cancel Payment Report'),
+                      ),
+                  ],
                 ),
               ),
             ],
             if (ms.isPaid) ...[
               const SizedBox(height: 10),
-              Row(
-                children: const [
+              const Row(
+                children: [
                   Icon(Icons.verified, color: AppColors.successGreen, size: 18),
                   SizedBox(width: 6),
-                  Text('Payment confirmed by worker',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.successGreen)),
+                  Expanded(
+                    child: Text(
+                      'Manually confirmed by worker (direct wallet transfer)',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.successGreen),
+                    ),
+                  ),
                 ],
               ),
             ],
 
-            if (!['CANCELLED', 'REFUNDED', 'DISPUTED'].contains(ms.status)) ...[
+            if (paymentHistory.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text('Payment History (${paymentHistory.length})',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                children: paymentHistory
+                    .map(
+                      (p) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${p.methodLabel} · ${CurrencyFormatter.formatPkr(p.amountPkr)} · ${p.status}'),
+                        subtitle: Text([
+                          if (p.transactionRef != null && p.transactionRef!.isNotEmpty) 'Ref: ${p.transactionRef}',
+                          if (p.isManuallyConfirmed) 'Manually confirmed by worker',
+                          if (p.disputeReason != null && p.disputeReason!.isNotEmpty) 'Issue: ${p.disputeReason}',
+                        ].join(' · ')),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+
+            if (!['CANCELLED', 'REFUNDED', 'DISPUTED'].contains(ms.status) && !isLocked) ...[
               const SizedBox(height: 6),
               TextButton.icon(
                 onPressed: busy ? null : onDispute,
                 icon: const Icon(Icons.report_problem_outlined, color: AppColors.errorRed, size: 18),
-                label: Text(
+                label: const Text(
                   'Report a Problem',
-                  style: const TextStyle(color: AppColors.errorRed),
+                  style: TextStyle(color: AppColors.errorRed),
                 ),
               ),
             ],
@@ -599,11 +672,12 @@ class _PaymentChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, color) = switch (paymentStatus) {
-      'CONFIRMED' => ('Paid', AppColors.successGreen),
-      'PAYMENT_REPORTED' => ('Payment reported', AppColors.accentAmber),
-      'DISPUTED' => ('Payment disputed', AppColors.errorRed),
-      'CANCELLED' => ('Payment cancelled', AppColors.textSecondary),
-      _ => ('Unpaid', AppColors.textSecondary),
+      'CONFIRMED' => ('Manually Confirmed', AppColors.successGreen),
+      'PAYMENT_REPORTED' => ('Payment Reported', AppColors.accentAmber),
+      'AWAITING_PAYMENT' => ('Awaiting Payment', AppColors.primaryNavy),
+      'DISPUTED' => ('Payment Disputed', AppColors.errorRed),
+      'CANCELLED' => ('Payment Cancelled', AppColors.textSecondary),
+      _ => ('Pending', AppColors.textSecondary),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

@@ -28,3 +28,17 @@ export const adminApiRateLimiter = rateLimit({
     }
   }
 });
+
+export const mobileApiRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 2000 : 180,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Too many requests. Please slow down.'
+    }
+  }
+});

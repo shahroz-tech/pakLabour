@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/validators.dart';
+import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
 import '../../../orders/data/orders_repository.dart';
+import '../../../storage/data/upload_service.dart';
 
-/// Lets a worker add the receiving accounts (JazzCash, Easypaisa, Raast, bank,
-/// cash) that customers use to pay them directly.
+/// Lets a worker add and edit the receiving accounts (JazzCash, Easypaisa,
+/// Raast, bank, cash) that customers use to pay them directly.
 class WorkerPaymentMethodsScreen extends ConsumerStatefulWidget {
   const WorkerPaymentMethodsScreen({super.key});
 
@@ -48,13 +51,13 @@ class _WorkerPaymentMethodsScreenState extends ConsumerState<WorkerPaymentMethod
     }
   }
 
-  Future<void> _addMethod() async {
-    final added = await showModalBottomSheet<bool>(
+  Future<void> _openEditor({WorkerPaymentMethodModel? existing}) async {
+    final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const _AddPaymentMethodSheet(),
+      builder: (_) => _PaymentMethodEditorSheet(existing: existing),
     );
-    if (added == true) _load();
+    if (saved == true) _load();
   }
 
   Future<void> _delete(WorkerPaymentMethodModel method) async {
@@ -81,7 +84,7 @@ class _WorkerPaymentMethodsScreenState extends ConsumerState<WorkerPaymentMethod
     return Scaffold(
       appBar: AppBar(title: const Text('My Payment Details')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addMethod,
+        onPressed: () => _openEditor(),
         icon: const Icon(Icons.add),
         label: const Text('Add Method'),
       ),
@@ -99,12 +102,13 @@ class _WorkerPaymentMethodsScreenState extends ConsumerState<WorkerPaymentMethod
                       borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                     ),
                     child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Icon(Icons.shield_outlined, color: AppColors.warningAmber, size: 20),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Only share receiving account details here. Pak-Labour will never ask for your PIN, password or OTP.',
+                            'Your receiving details are never shown publicly. They are shared only with the customer of an accepted order. Pak-Labour never asks for your wallet PIN, password, or OTP.',
                             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                           ),
                         ),
@@ -120,28 +124,61 @@ class _WorkerPaymentMethodsScreenState extends ConsumerState<WorkerPaymentMethod
                     const LabourEmptyView(
                       icon: Icons.account_balance_wallet_outlined,
                       title: 'No payment methods yet',
-                      subtitle: 'Add how you want customers to pay you directly.',
+                      subtitle: 'Add JazzCash, Easypaisa, or bank details so customers can pay you directly.',
                     )
                   else
                     ..._methods.map(
                       (m) => Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.payments_outlined, color: AppColors.primaryNavy),
-                          title: Text(m.methodLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text('${m.accountTitle}\n${m.accountNumber}'),
-                          isThreeLine: true,
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (m.isDefault)
-                                const Padding(
-                                  padding: EdgeInsets.only(right: 6),
-                                  child: Icon(Icons.check_circle, color: AppColors.successGreen, size: 20),
-                                ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, color: AppColors.errorRed),
-                                onPressed: () => _delete(m),
+                              Row(
+                                children: [
+                                  const Icon(Icons.payments_outlined, color: AppColors.primaryNavy),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(m.methodLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                                        Text(m.accountTitle, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                        Text(m.accountNumber, style: const TextStyle(color: AppColors.textSecondary)),
+                                      ],
+                                    ),
+                                  ),
+                                  if (m.isDefault)
+                                    const Tooltip(
+                                      message: 'Preferred method',
+                                      child: Icon(Icons.check_circle, color: AppColors.successGreen, size: 20),
+                                    ),
+                                  IconButton(
+                                    tooltip: 'Edit',
+                                    icon: const Icon(Icons.edit_outlined, color: AppColors.primaryNavy),
+                                    onPressed: () => _openEditor(existing: m),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Remove',
+                                    icon: const Icon(Icons.delete_outline, color: AppColors.errorRed),
+                                    onPressed: () => _delete(m),
+                                  ),
+                                ],
                               ),
+                              if (m.ownershipConfirmed) ...[
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Self-declared account ownership (unverified by provider)',
+                                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
+                              ],
+                              if (m.qrImageUrl != null && m.qrImageUrl!.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: AuthImage(url: m.qrImageUrl!, height: 90, width: 90),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -154,21 +191,39 @@ class _WorkerPaymentMethodsScreenState extends ConsumerState<WorkerPaymentMethod
   }
 }
 
-class _AddPaymentMethodSheet extends ConsumerStatefulWidget {
-  const _AddPaymentMethodSheet();
+class _PaymentMethodEditorSheet extends ConsumerStatefulWidget {
+  const _PaymentMethodEditorSheet({this.existing});
+  final WorkerPaymentMethodModel? existing;
 
   @override
-  ConsumerState<_AddPaymentMethodSheet> createState() => _AddPaymentMethodSheetState();
+  ConsumerState<_PaymentMethodEditorSheet> createState() => _PaymentMethodEditorSheetState();
 }
 
-class _AddPaymentMethodSheetState extends ConsumerState<_AddPaymentMethodSheet> {
-  String _method = 'JAZZCASH';
-  final _titleCtrl = TextEditingController();
-  final _numberCtrl = TextEditingController();
-  final _bankCtrl = TextEditingController();
+class _PaymentMethodEditorSheetState extends ConsumerState<_PaymentMethodEditorSheet> {
+  late String _method;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _numberCtrl;
+  late final TextEditingController _bankCtrl;
+  String? _qrImageUrl;
+  bool _ownershipConfirmed = false;
   bool _isDefault = true;
   bool _saving = false;
   String? _error;
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _method = e?.method ?? 'JAZZCASH';
+    _titleCtrl = TextEditingController(text: e?.accountTitle ?? '');
+    _numberCtrl = TextEditingController(text: e?.accountNumber ?? '');
+    _bankCtrl = TextEditingController(text: e?.bankName ?? '');
+    _qrImageUrl = e?.qrImageUrl;
+    _ownershipConfirmed = e?.ownershipConfirmed ?? false;
+    _isDefault = e?.isDefault ?? true;
+  }
 
   @override
   void dispose() {
@@ -179,22 +234,58 @@ class _AddPaymentMethodSheetState extends ConsumerState<_AddPaymentMethodSheet> 
   }
 
   Future<void> _submit() async {
-    if (_titleCtrl.text.trim().length < 2 || _numberCtrl.text.trim().length < 4) {
-      setState(() => _error = 'Enter the account holder name and the account/mobile number.');
+    final title = _titleCtrl.text.trim();
+    final number = _numberCtrl.text.trim();
+    if (title.length < 2) {
+      setState(() => _error = 'Enter the full account holder name.');
       return;
     }
+    if (_method == 'JAZZCASH' || _method == 'EASYPAISA') {
+      final phoneErr = AppValidators.validatePakistaniPhone(number);
+      if (phoneErr != null) {
+        setState(() => _error = phoneErr);
+        return;
+      }
+    } else if (number.length < 4) {
+      setState(() => _error = 'Enter a valid account or IBAN number.');
+      return;
+    }
+    if (_method == 'BANK_TRANSFER' && _bankCtrl.text.trim().length < 2) {
+      setState(() => _error = 'Enter your bank name.');
+      return;
+    }
+    if (!_ownershipConfirmed) {
+      setState(() => _error = 'Please confirm that you own and control this receiving account.');
+      return;
+    }
+
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await ref.read(ordersRepositoryProvider).addWorkerPaymentMethod(
-            method: _method,
-            accountTitle: _titleCtrl.text.trim(),
-            accountNumber: _numberCtrl.text.trim(),
-            bankName: _method == 'BANK_TRANSFER' ? _bankCtrl.text.trim() : null,
-            isDefault: _isDefault,
-          );
+      final repo = ref.read(ordersRepositoryProvider);
+      if (_isEdit) {
+        await repo.updateWorkerPaymentMethod(
+          id: widget.existing!.id,
+          accountTitle: title,
+          accountNumber: number,
+          bankName: _method == 'BANK_TRANSFER' ? _bankCtrl.text.trim() : null,
+          qrImageUrl: _qrImageUrl,
+          ownershipConfirmed: _ownershipConfirmed,
+          isDefault: _isDefault,
+        );
+      } else {
+        await repo.addWorkerPaymentMethod(
+          method: _method,
+          accountTitle: title,
+          accountNumber: number,
+          bankName: _method == 'BANK_TRANSFER' ? _bankCtrl.text.trim() : null,
+          qrImageUrl: _qrImageUrl,
+          ownershipConfirmed: _ownershipConfirmed,
+          isDefault: _isDefault,
+        );
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (err) {
       if (mounted) setState(() => _error = err.toString());
@@ -219,15 +310,18 @@ class _AddPaymentMethodSheetState extends ConsumerState<_AddPaymentMethodSheet> 
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Add Payment Method', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Text(
+              _isEdit ? 'Edit Payment Method' : 'Add Payment Method',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _method,
-              decoration: const InputDecoration(labelText: 'Method'),
+              decoration: const InputDecoration(labelText: 'Payment Provider'),
               items: methods.entries
                   .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                   .toList(),
-              onChanged: (v) => setState(() => _method = v ?? 'JAZZCASH'),
+              onChanged: _isEdit ? null : (v) => setState(() => _method = v ?? 'JAZZCASH'),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -237,11 +331,13 @@ class _AddPaymentMethodSheetState extends ConsumerState<_AddPaymentMethodSheet> 
             const SizedBox(height: 10),
             TextField(
               controller: _numberCtrl,
-              keyboardType: _method == 'CASH' ? TextInputType.text : TextInputType.number,
+              keyboardType: _method == 'CASH' ? TextInputType.text : TextInputType.phone,
               decoration: InputDecoration(
-                labelText: _method == 'CASH'
-                    ? 'Contact / Note (e.g. Cash on site)'
-                    : 'Account or Mobile Number',
+                labelText: (_method == 'JAZZCASH' || _method == 'EASYPAISA')
+                    ? 'Registered Mobile Number (03XXXXXXXXX)'
+                    : _method == 'CASH'
+                        ? 'Contact / Note (e.g. Cash on site)'
+                        : 'Account Number / IBAN',
               ),
             ),
             if (_method == 'BANK_TRANSFER') ...[
@@ -251,6 +347,24 @@ class _AddPaymentMethodSheetState extends ConsumerState<_AddPaymentMethodSheet> 
                 decoration: const InputDecoration(labelText: 'Bank Name'),
               ),
             ],
+            const SizedBox(height: 12),
+            ImageUploadField(
+              category: StorageCategory.workerPaymentQr,
+              label: 'Optional Wallet QR Image',
+              maxFiles: 1,
+              onChanged: (files) => _qrImageUrl = files.isNotEmpty ? files.first.url : null,
+            ),
+            const SizedBox(height: 6),
+            CheckboxListTile(
+              value: _ownershipConfirmed,
+              onChanged: (v) => setState(() => _ownershipConfirmed = v ?? false),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text(
+                'I confirm this receiving account belongs to me (no PIN/OTP required).',
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
             SwitchListTile(
               value: _isDefault,
               onChanged: (v) => setState(() => _isDefault = v),
@@ -263,7 +377,7 @@ class _AddPaymentMethodSheetState extends ConsumerState<_AddPaymentMethodSheet> 
             ],
             ElevatedButton(
               onPressed: _saving ? null : _submit,
-              child: Text(_saving ? 'Saving...' : 'Save Payment Method'),
+              child: Text(_saving ? 'Saving...' : (_isEdit ? 'Update Payment Method' : 'Save Payment Method')),
             ),
           ],
         ),

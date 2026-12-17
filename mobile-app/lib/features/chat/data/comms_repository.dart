@@ -17,9 +17,21 @@ class CommsRepository {
     }
   }
 
-  Future<List<Map<String, dynamic>>> fetchMessages(String conversationId) async {
+  Future<List<Map<String, dynamic>>> fetchMessages(
+    String conversationId, {
+    DateTime? after,
+    DateTime? before,
+    int? limit,
+  }) async {
     try {
-      final res = await _dio.get(ApiEndpoints.conversationMessages(conversationId));
+      final res = await _dio.get(
+        ApiEndpoints.conversationMessages(conversationId),
+        queryParameters: {
+          if (after != null) 'after': after.toUtc().toIso8601String(),
+          if (before != null) 'before': before.toUtc().toIso8601String(),
+          if (limit != null) 'limit': limit,
+        },
+      );
       return ((res.data['data'] as List<dynamic>?) ?? []).cast<Map<String, dynamic>>();
     } catch (err) {
       throw DioClient.mapError(err);
@@ -48,13 +60,29 @@ class CommsRepository {
     }
   }
 
-  Future<Map<String, dynamic>> sendMessage(String conversationId, String body, {String? imageUrl}) async {
+  Future<Map<String, dynamic>> sendMessage(
+    String conversationId,
+    String body, {
+    String? clientMessageId,
+    String messageType = 'TEXT',
+    String? imageUrl,
+    String? audioUrl,
+    String? audioFileId,
+    String? audioMimeType,
+    int? audioDurationSec,
+  }) async {
     try {
       final res = await _dio.post(
         ApiEndpoints.conversationMessages(conversationId),
         data: {
+          if (clientMessageId != null && clientMessageId.isNotEmpty) 'clientMessageId': clientMessageId,
+          'messageType': messageType,
           'body': body,
           if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+          if (audioUrl != null && audioUrl.isNotEmpty) 'audioUrl': audioUrl,
+          if (audioFileId != null && audioFileId.isNotEmpty) 'audioFileId': audioFileId,
+          if (audioMimeType != null && audioMimeType.isNotEmpty) 'audioMimeType': audioMimeType,
+          if (audioDurationSec != null) 'audioDurationSec': audioDurationSec,
         },
       );
       return res.data['data'] as Map<String, dynamic>;
@@ -93,6 +121,31 @@ class CommsRepository {
       final res = await _dio.get(ApiEndpoints.notificationsUnreadCount);
       final data = res.data['data'] as Map<String, dynamic>;
       return (data['unreadCount'] as num?)?.toInt() ?? 0;
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchNotificationPreferences() async {
+    try {
+      final res = await _dio.get(ApiEndpoints.notificationPreferences);
+      return (res.data['data'] as Map<String, dynamic>?) ?? const {};
+    } catch (err) {
+      throw DioClient.mapError(err);
+    }
+  }
+
+  Future<Map<String, dynamic>> updateNotificationPreferences({
+    bool? pushEnabled,
+    bool? messagePreviewOnLockScreen,
+  }) async {
+    try {
+      final res = await _dio.patch(ApiEndpoints.notificationPreferences, data: {
+        if (pushEnabled != null) 'pushEnabled': pushEnabled,
+        if (messagePreviewOnLockScreen != null)
+          'messagePreviewOnLockScreen': messagePreviewOnLockScreen,
+      });
+      return (res.data['data'] as Map<String, dynamic>?) ?? const {};
     } catch (err) {
       throw DioClient.mapError(err);
     }

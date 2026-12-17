@@ -66,6 +66,7 @@ const updateMeSchema = z.object({
   city: z.string().trim().max(80).optional(),
   province: z.string().trim().max(80).optional(),
   address: z.string().trim().max(300).optional(),
+  avatarUrl: z.string().url().optional(),
   preferredLanguage: z.enum(['en', 'ur']).optional(),
   fcmToken: z.string().trim().optional()
 });
@@ -342,10 +343,17 @@ mobileAuthRouter.post('/refresh', authRateLimiter, validate({ body: refreshSchem
 
 mobileAuthRouter.post('/logout', requireMobileAuth, async (req, res, next) => {
   try {
-    await prisma.mobileSession.updateMany({
-      where: { id: req.mobileUser!.sessionId, revokedAt: null },
-      data: { revokedAt: new Date() }
-    });
+    const { sessionId, userId } = req.mobileUser!;
+    await prisma.$transaction([
+      prisma.mobileSession.updateMany({
+        where: { id: sessionId, revokedAt: null },
+        data: { revokedAt: new Date() }
+      }),
+      prisma.deviceToken.updateMany({
+        where: { userId, sessionId, isActive: true },
+        data: { isActive: false }
+      })
+    ]);
     sendSuccess(res, { loggedOut: true });
   } catch (err) {
     next(err);
@@ -495,11 +503,15 @@ mobileAuthRouter.delete('/account', requireMobileAuth, async (req, res, next) =>
     await prisma.$transaction([
       prisma.user.update({
         where: { id: userId },
-        data: { status: 'DEACTIVATED', deletedAt: new Date() }
+        data: { status: 'DEACTIVATED', deletedAt: new Date(), fcmToken: null }
       }),
       prisma.mobileSession.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() }
+      }),
+      prisma.deviceToken.updateMany({
+        where: { userId, isActive: true },
+        data: { isActive: false }
       })
     ]);
     sendSuccess(res, { deleted: true });

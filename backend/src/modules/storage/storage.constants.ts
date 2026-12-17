@@ -2,9 +2,11 @@ export type StorageCategory =
   | 'customer-profile'
   | 'worker-profile'
   | 'worker-portfolio'
+  | 'worker-payment-qr'
   | 'job-image'
   | 'work-evidence'
   | 'chat-attachment'
+  | 'chat-voice'
   | 'document';
 
 export interface CategoryConfig {
@@ -22,6 +24,8 @@ const MB = 1024 * 1024;
 
 /** Max upload size for images (profile photos, job photos, evidence, chat files). */
 const IMAGE_MAX_BYTES = 5 * MB;
+/** Max upload size for voice messages (~10 minutes compressed AAC/M4A). */
+const VOICE_MAX_BYTES = 10 * MB;
 /** Max upload size for documents (images + PDF). */
 const DOCUMENT_MAX_BYTES = 5 * MB;
 
@@ -33,6 +37,17 @@ const IMAGE_MIMES = [
   'image/gif',
   'image/heic',
   'image/heif'
+];
+
+const AUDIO_MIMES = [
+  'audio/mp4',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/webm',
+  'audio/wav'
 ];
 
 const DOCUMENT_MIMES = [...IMAGE_MIMES, 'application/pdf'];
@@ -60,6 +75,12 @@ export const STORAGE_CATEGORIES: Record<StorageCategory, CategoryConfig> = {
     maxBytes: IMAGE_MAX_BYTES,
     mimeTypes: IMAGE_MIMES
   },
+  'worker-payment-qr': {
+    prefix: 'payment-qr/',
+    visibility: 'PRIVATE',
+    maxBytes: IMAGE_MAX_BYTES,
+    mimeTypes: IMAGE_MIMES
+  },
   'job-image': {
     prefix: 'jobs/',
     visibility: 'PUBLIC',
@@ -77,6 +98,12 @@ export const STORAGE_CATEGORIES: Record<StorageCategory, CategoryConfig> = {
     visibility: 'PRIVATE',
     maxBytes: IMAGE_MAX_BYTES,
     mimeTypes: IMAGE_MIMES
+  },
+  'chat-voice': {
+    prefix: 'chat-voice/',
+    visibility: 'PRIVATE',
+    maxBytes: VOICE_MAX_BYTES,
+    mimeTypes: AUDIO_MIMES
   },
   document: {
     prefix: 'documents/',

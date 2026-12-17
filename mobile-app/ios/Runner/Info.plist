@@ -28,6 +28,12 @@
   <string>Pak-Labour uses the camera so you can upload project photos and milestone work proof.</string>
   <key>NSPhotoLibraryUsageDescription</key>
   <string>Pak-Labour accesses photos so you can attach project pictures and portfolio images.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Pak-Labour uses the microphone so you can record and send voice messages in chat.</string>
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>remote-notification</string>
+  </array>
   <key>UILaunchStoryboardName</key>
   <string>LaunchScreen</string>
   <key>UISupportedInterfaceOrientations</key>

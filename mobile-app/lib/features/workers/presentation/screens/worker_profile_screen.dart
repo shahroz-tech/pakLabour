@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
 import '../../../chat/data/comms_repository.dart';
@@ -42,18 +43,21 @@ class WorkerProfileScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundColor: AppColors.accentAmberLight,
-                          backgroundImage: (w.avatarUrl != null && w.avatarUrl!.isNotEmpty)
-                              ? NetworkImage(w.avatarUrl!)
-                              : null,
-                          child: (w.avatarUrl != null && w.avatarUrl!.isNotEmpty)
-                              ? null
-                              : Text(
-                                  w.fullName.isNotEmpty ? w.fullName[0].toUpperCase() : 'W',
-                                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-                                ),
+                        ClipOval(
+                          child: SizedBox(
+                            width: 56,
+                            height: 56,
+                            child: (w.avatarUrl != null && w.avatarUrl!.isNotEmpty)
+                                ? AuthImage(url: w.avatarUrl!, width: 56, height: 56)
+                                : CircleAvatar(
+                                    radius: 28,
+                                    backgroundColor: AppColors.accentAmberLight,
+                                    child: Text(
+                                      w.fullName.isNotEmpty ? w.fullName[0].toUpperCase() : 'W',
+                                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                          ),
                         ),
                         const SizedBox(width: 14),
                         Expanded(

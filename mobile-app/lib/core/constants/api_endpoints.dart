@@ -63,6 +63,8 @@ class ApiEndpoints {
       '/orders/$orderId/payments/$paymentId/confirm';
   static String disputeOrderPayment(String orderId, String paymentId) =>
       '/orders/$orderId/payments/$paymentId/dispute';
+  static String cancelOrderPayment(String orderId, String paymentId) =>
+      '/orders/$orderId/payments/$paymentId/cancel';
 
   // Storage (Cloudflare R2 via backend — presigned uploads)
   static const String storageUploads = '/storage/uploads';
@@ -70,6 +72,7 @@ class ApiEndpoints {
   static const String storageFiles = '/storage/files';
   static String storageFile(String fileId) => '/storage/files/$fileId';
   static String storageFileContent(String fileId) => '/storage/files/$fileId/content';
+  static String storageFileSignedUrl(String fileId) => '/storage/files/$fileId/signed-url';
 
   // Comms, Notifications, Content & Support
   static const String conversations = '/conversations';
@@ -80,6 +83,8 @@ class ApiEndpoints {
   static String markNotificationRead(String id) => '/notifications/$id/read';
   static const String notificationsReadAll = '/notifications/read-all';
   static const String notificationsUnreadCount = '/notifications/unread-count';
+  static const String notificationDeviceToken = '/notifications/device-token';
+  static const String notificationPreferences = '/notifications/preferences';
   static const String publicContent = '/content/public';
   static const String supportTickets = '/support/tickets';
 }

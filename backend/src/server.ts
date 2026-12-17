@@ -4,6 +4,7 @@ import { createApp } from './app';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { prisma } from './config/prisma';
+import { registerChatNamespace } from './config/chatSocket';
 import { verifyAccessToken, verifyMobileAccessToken } from './utils/jwt';
 
 const app = createApp();
@@ -45,6 +46,7 @@ adminNamespace.on('connection', (socket) => {
 });
 
 const chatNamespace = io.of('/chat');
+registerChatNamespace(chatNamespace);
 chatNamespace.use((socket, next) => {
   const token = socket.handshake.auth?.token as string | undefined;
   if (!token) {
@@ -103,7 +105,7 @@ async function userCanAccessConversation(userId: string, conversationId: string)
 chatNamespace.on('connection', (socket) => {
   const userId = socket.data.userId as string;
 
-  socket.on('join_conversation', async (conversationId: string) => {
+  const handleJoin = async (conversationId: string) => {
     if (typeof conversationId !== 'string' || conversationId.length === 0) return;
     try {
       const allowed = await userCanAccessConversation(userId, conversationId);
@@ -112,22 +114,30 @@ chatNamespace.on('connection', (socket) => {
         return;
       }
       void socket.join(`conv:${conversationId}`);
+      socket.emit('chat:joined', { conversationId });
     } catch (err) {
       logger.error({ err, conversationId }, 'Failed to authorize conversation join');
     }
+  };
+
+  socket.on('join_conversation', handleJoin);
+  // Alias used by web-app/src/features/chat/ChatPage.tsx
+  socket.on('conversation:join', handleJoin);
+
+  socket.on('leave_conversation', (conversationId: string) => {
+    if (typeof conversationId !== 'string' || conversationId.length === 0) return;
+    void socket.leave(`conv:${conversationId}`);
   });
 
-  socket.on('send_message', (payload: { conversationId: string; body: string }) => {
-    // Only relay from sockets that already joined (and were authorized for) the room.
-    if (!payload?.conversationId || !payload?.body) return;
-    const room = `conv:${payload.conversationId}`;
-    if (!socket.rooms.has(room)) return;
-    chatNamespace.to(room).emit('chat:message', {
-      conversationId: payload.conversationId,
-      senderId: userId,
-      body: payload.body,
-      createdAt: new Date().toISOString()
-    });
+  // Authoritative messages are persisted via POST /api/v1/conversations/:id/messages
+  // which emits `chat:message` (and `message:new`) with the database `id` and
+  // `clientMessageId`. Do NOT echo un-persisted `send_message` payloads, which
+  // previously caused duplicate bubbles without message IDs.
+  socket.on('send_message', () => {
+    logger.debug({ userId }, 'Ignored legacy socket send_message; REST endpoint broadcasts persisted messages');
+  });
+  socket.on('message:send', () => {
+    logger.debug({ userId }, 'Ignored legacy socket message:send; REST endpoint broadcasts persisted messages');
   });
 });
 

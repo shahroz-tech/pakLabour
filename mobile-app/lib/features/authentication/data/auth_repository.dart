@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
@@ -113,10 +114,21 @@ class AuthRepository {
   /// Stores this device's FCM token so the backend can deliver push alerts.
   Future<void> registerFcmToken(String token) async {
     try {
-      await _dio.patch(ApiEndpoints.me, data: {'fcmToken': token});
+      final platform = Platform.isIOS ? 'IOS' : 'ANDROID';
+      await _dio.post(ApiEndpoints.notificationDeviceToken, data: {
+        'token': token,
+        'platform': platform,
+        'deviceName': Platform.operatingSystem,
+      });
     } catch (_) {
       // Push registration is best-effort; in-app notifications still work.
     }
+  }
+
+  Future<void> unregisterFcmToken(String token) async {
+    try {
+      await _dio.delete(ApiEndpoints.notificationDeviceToken, data: {'token': token});
+    } catch (_) {}
   }
 
   Future<void> requestPasswordReset(String email) async {
@@ -136,6 +148,16 @@ class AuthRepository {
       await _dio.post(ApiEndpoints.logout);
     } catch (_) {
       // Clear local tokens regardless of network state
+    } finally {
+      await _storage.clearTokens();
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    try {
+      await _dio.delete(ApiEndpoints.deleteAccount);
+    } catch (err) {
+      throw DioClient.mapError(err);
     } finally {
       await _storage.clearTokens();
     }

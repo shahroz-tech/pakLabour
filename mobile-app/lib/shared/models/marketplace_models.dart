@@ -417,6 +417,9 @@ class WorkerPaymentMethodModel {
     required this.accountNumber,
     required this.isDefault,
     this.bankName,
+    this.qrImageUrl,
+    this.ownershipConfirmed = false,
+    this.ownershipConfirmedAt,
   });
 
   final String id;
@@ -424,6 +427,9 @@ class WorkerPaymentMethodModel {
   final String accountTitle;
   final String accountNumber;
   final String? bankName;
+  final String? qrImageUrl;
+  final bool ownershipConfirmed;
+  final DateTime? ownershipConfirmedAt;
   final bool isDefault;
 
   String get methodLabel => switch (method) {
@@ -442,7 +448,41 @@ class WorkerPaymentMethodModel {
       accountTitle: (json['accountTitle'] as String?) ?? '',
       accountNumber: (json['accountNumber'] as String?) ?? '',
       bankName: json['bankName'] as String?,
+      qrImageUrl: json['qrImageUrl'] as String?,
+      ownershipConfirmed: json['ownershipConfirmed'] == true,
+      ownershipConfirmedAt: json['ownershipConfirmedAt'] != null
+          ? DateTime.tryParse(json['ownershipConfirmedAt'].toString())
+          : null,
       isDefault: json['isDefault'] == true,
+    );
+  }
+}
+
+class DirectPaymentAuditEntry {
+  const DirectPaymentAuditEntry({
+    required this.id,
+    required this.actorRole,
+    required this.toStatus,
+    this.fromStatus,
+    this.note,
+    this.createdAt,
+  });
+
+  final String id;
+  final String actorRole;
+  final String? fromStatus;
+  final String toStatus;
+  final String? note;
+  final DateTime? createdAt;
+
+  factory DirectPaymentAuditEntry.fromJson(Map<String, dynamic> json) {
+    return DirectPaymentAuditEntry(
+      id: json['id'] as String,
+      actorRole: (json['actorRole'] as String?) ?? '',
+      fromStatus: json['fromStatus'] as String?,
+      toStatus: (json['toStatus'] as String?) ?? '',
+      note: json['note'] as String?,
+      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
     );
   }
 }
@@ -455,8 +495,14 @@ class DirectPaymentModel {
     required this.method,
     required this.status,
     this.milestoneId,
+    this.transactionRef,
     this.note,
+    this.confirmationMethod,
+    this.disputeReason,
+    this.reportedAt,
+    this.confirmedAt,
     this.createdAt,
+    this.auditLogs = const [],
   });
 
   final String id;
@@ -464,8 +510,17 @@ class DirectPaymentModel {
   final String method;
   final String status;
   final String? milestoneId;
+  final String? transactionRef;
   final String? note;
+  final String? confirmationMethod;
+  final String? disputeReason;
+  final DateTime? reportedAt;
+  final DateTime? confirmedAt;
   final DateTime? createdAt;
+  final List<DirectPaymentAuditEntry> auditLogs;
+
+  bool get isManuallyConfirmed =>
+      status == 'CONFIRMED' && confirmationMethod == 'MANUAL_WORKER_CONFIRMATION';
 
   static const Map<String, String> _methodLabels = {
     'JAZZCASH': 'JazzCash',
@@ -478,14 +533,23 @@ class DirectPaymentModel {
   String get methodLabel => _methodLabels[method] ?? method;
 
   factory DirectPaymentModel.fromJson(Map<String, dynamic> json) {
+    final rawLogs = (json['auditLogs'] as List<dynamic>?) ?? const [];
     return DirectPaymentModel(
       id: json['id'] as String,
       amountPkr: double.tryParse(json['amountPkr']?.toString() ?? '0') ?? 0,
       method: (json['method'] as String?) ?? 'CASH',
       status: (json['status'] as String?) ?? 'PAYMENT_REPORTED',
       milestoneId: json['milestoneId'] as String?,
+      transactionRef: json['transactionRef'] as String?,
       note: json['note'] as String?,
+      confirmationMethod: json['confirmationMethod'] as String?,
+      disputeReason: json['disputeReason'] as String?,
+      reportedAt: json['reportedAt'] != null ? DateTime.tryParse(json['reportedAt'].toString()) : null,
+      confirmedAt: json['confirmedAt'] != null ? DateTime.tryParse(json['confirmedAt'].toString()) : null,
       createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
+      auditLogs: rawLogs
+          .map((e) => DirectPaymentAuditEntry.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
 }

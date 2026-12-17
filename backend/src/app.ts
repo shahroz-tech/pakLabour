@@ -8,7 +8,7 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { swaggerSpec } from './config/swagger';
 import { requestIdMiddleware } from './middleware/requestId';
-import { adminApiRateLimiter } from './middleware/rateLimiter';
+import { adminApiRateLimiter, mobileApiRateLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/errorHandler';
 import { NotFoundError } from './utils/errors';
 import { adminHealthRouter, healthRouter } from './modules/health/health.routes';
@@ -135,6 +135,7 @@ export function createApp() {
   app.use('/api/v1/admin', adminRouter);
 
   // Mobile Customer & Worker Marketplace API routes (/api/v1/*)
+  app.use('/api/v1', mobileApiRateLimiter);
   app.use('/api/v1/auth', mobileAuthRouter);
   app.use('/api/v1', mobileMarketplaceRouter);
   app.use('/api/v1', mobilePaymentsRouter);

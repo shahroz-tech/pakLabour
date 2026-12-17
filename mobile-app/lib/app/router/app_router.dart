@@ -15,6 +15,7 @@ import '../../features/earnings/presentation/screens/worker_earnings_screen.dart
 import '../../features/milestones/presentation/screens/order_detail_milestones_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
 import '../../features/orders/presentation/screens/worker_orders_screen.dart';
+import '../../features/payments/presentation/screens/direct_milestone_payment_screen.dart';
 import '../../features/payments/presentation/screens/milestone_checkout_screen.dart';
 import '../../features/profile/presentation/screens/profile_settings_screen.dart';
 import '../../features/projects/presentation/screens/customer_projects_screen.dart';
@@ -100,9 +101,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => OrderDetailMilestonesScreen(orderId: state.pathParameters['orderId']!),
       ),
       GoRoute(
+        path: '/orders/:orderId/milestones/:milestoneId/pay',
+        builder: (_, state) => DirectMilestonePaymentScreen(
+          orderId: state.pathParameters['orderId']!,
+          milestoneId: state.pathParameters['milestoneId']!,
+        ),
+      ),
+      GoRoute(
         path: '/orders/:orderId/review',
         builder: (_, state) => SubmitReviewScreen(orderId: state.pathParameters['orderId']!),
       ),
+      GoRoute(path: '/messages', builder: (_, __) => const ConversationsScreen()),
       GoRoute(
         path: '/payments/milestone/:milestoneId',
         builder: (_, state) {

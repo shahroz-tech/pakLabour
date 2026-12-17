@@ -11,6 +11,10 @@ import '../../../authentication/presentation/auth_controller.dart';
 import '../../../chat/data/comms_repository.dart';
 import '../../../storage/data/upload_service.dart';
 
+final notificationPrefsProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) {
+  return ref.watch(commsRepositoryProvider).fetchNotificationPreferences();
+});
+
 class ProfileSettingsScreen extends ConsumerWidget {
   const ProfileSettingsScreen({super.key});
 
@@ -91,12 +95,45 @@ class ProfileSettingsScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
+    final firstOk = await showLabourConfirmDialog(
+      context: context,
+      title: 'Delete Account',
+      explanation:
+          'This deactivates your Pak-Labour account, revokes active sessions, and clears local chat caches from this device. Active disputes or orders remain recorded for audit purposes.',
+      confirmLabel: 'Continue',
+      destructive: true,
+    );
+    if (!firstOk || !context.mounted) return;
+
+    final secondOk = await showLabourConfirmDialog(
+      context: context,
+      title: 'Confirm Permanent Deletion',
+      explanation: 'Are you sure you want to permanently delete your account? This cannot be undone.',
+      confirmLabel: 'Delete Account',
+      destructive: true,
+    );
+    if (!secondOk || !context.mounted) return;
+
+    try {
+      await ref.read(authControllerProvider.notifier).deleteAccount();
+      if (context.mounted) context.go('/onboarding');
+    } catch (err) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(DioClient.mapError(err).message)),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final user = ref.watch(authControllerProvider).user;
     final locale = ref.watch(localeProvider);
     final avatar = user?.avatarUrl;
+    final prefsAsync = ref.watch(notificationPrefsProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.t('profile'))),
@@ -208,7 +245,76 @@ class ProfileSettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
 
+          // Notification & Lock-screen Privacy Preferences
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Notifications & Privacy', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  prefsAsync.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: LinearProgressIndicator(),
+                    ),
+                    error: (_, __) => const Text(
+                      'Unable to load notification preferences.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    data: (prefs) {
+                      final pushEnabled = prefs['pushEnabled'] != false;
+                      final previewEnabled = prefs['messagePreviewOnLockScreen'] == true;
+                      return Column(
+                        children: [
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Push Notifications'),
+                            subtitle: const Text('Receive alerts for messages, jobs, milestones, and payments.'),
+                            value: pushEnabled,
+                            onChanged: (v) async {
+                              await ref
+                                  .read(commsRepositoryProvider)
+                                  .updateNotificationPreferences(pushEnabled: v);
+                              ref.invalidate(notificationPrefsProvider);
+                            },
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Message Previews on Lock Screen'),
+                            subtitle: const Text('Disabled by default to protect private chat messages.'),
+                            value: previewEnabled,
+                            onChanged: pushEnabled
+                                ? (v) async {
+                                    await ref
+                                        .read(commsRepositoryProvider)
+                                        .updateNotificationPreferences(messagePreviewOnLockScreen: v);
+                                    ref.invalidate(notificationPrefsProvider);
+                                  }
+                                : null,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+
           if (user?.isWorkerMode == true) ...[
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.chat_bubble_outline, color: AppColors.primaryNavy),
+                title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('View conversations with customers.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/messages'),
+              ),
+            ),
+            const SizedBox(height: 10),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.notifications_active_outlined, color: AppColors.primaryNavy),
@@ -223,7 +329,7 @@ class ProfileSettingsScreen extends ConsumerWidget {
               child: ListTile(
                 leading: const Icon(Icons.payments_outlined, color: AppColors.primaryNavy),
                 title: const Text('My Payment Details', style: TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: const Text('How customers pay you directly (JazzCash, bank, cash).'),
+                subtitle: const Text('How customers pay you directly (JazzCash, Easypaisa, bank).'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/worker/payment-methods'),
               ),
@@ -257,6 +363,19 @@ class ProfileSettingsScreen extends ConsumerWidget {
                 await ref.read(authControllerProvider.notifier).logout();
                 if (context.mounted) context.go('/onboarding');
               },
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.delete_forever_outlined, color: AppColors.errorRed),
+              title: const Text(
+                'Delete Account',
+                style: TextStyle(color: AppColors.errorRed, fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text('Permanently deactivate your account and clear local data.'),
+              onTap: () => _confirmDeleteAccount(context, ref),
             ),
           ),
         ],
