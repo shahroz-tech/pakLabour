@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,8 +12,7 @@ import { authService, directPaymentsService, marketplaceService } from '@/servic
 import { useAuthStore } from '@/stores/authStore';
 
 export function ProfileSettingsPage() {
-  const navigate = useNavigate();
-  const { user, language, setUser, setActiveRole, setLanguage } = useAuthStore();
+  const { user, language, setUser, setLanguage } = useAuthStore();
 
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [city, setCity] = useState(user?.city || 'Lahore');
@@ -142,14 +140,6 @@ export function ProfileSettingsPage() {
     }
   };
 
-  const handleSwitchMode = async () => {
-    if (!user) return;
-    const target = user.activeRole === 'WORKER' ? 'CUSTOMER' : 'WORKER';
-    await authService.switchRole(target);
-    setActiveRole(target);
-    navigate(target === 'WORKER' ? '/worker/dashboard' : '/customer/dashboard');
-  };
-
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -157,9 +147,6 @@ export function ProfileSettingsPage() {
           <h1 className="text-2xl font-extrabold text-slate-900">Profile &amp; Settings</h1>
           <p className="text-sm text-slate-600">Manage account details, Urdu/English language, and worker verification.</p>
         </div>
-        <Button variant="outline" onClick={handleSwitchMode}>
-          {user?.activeRole === 'WORKER' ? 'Switch to Customer Mode' : 'Switch to Worker Mode'}
-        </Button>
       </div>
 
       {msg && <FeedbackBanner type={msg.type} message={msg.text} />}

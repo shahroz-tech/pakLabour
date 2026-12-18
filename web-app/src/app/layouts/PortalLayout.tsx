@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowLeftRight,
   Bell,
   Briefcase,
   ClipboardList,
@@ -27,9 +26,8 @@ import { useAuthStore } from '@/stores/authStore';
 export function PortalLayout() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { user, language, setActiveRole, setLanguage, clearSession } = useAuthStore();
+  const { user, language, setLanguage, clearSession } = useAuthStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [switching, setSwitching] = useState(false);
 
   const isWorker = user?.activeRole === 'WORKER';
 
@@ -64,19 +62,6 @@ export function PortalLayout() {
   ];
 
   const navItems = isWorker ? workerNav : customerNav;
-
-  const handleSwitchRole = async () => {
-    if (!user || switching) return;
-    setSwitching(true);
-    try {
-      const target = isWorker ? 'CUSTOMER' : 'WORKER';
-      await authService.switchRole(target);
-      setActiveRole(target);
-      navigate(target === 'WORKER' ? '/worker/dashboard' : '/customer/dashboard');
-    } finally {
-      setSwitching(false);
-    }
-  };
 
   const handleLogout = async () => {
     try {
@@ -142,13 +127,6 @@ export function PortalLayout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={handleSwitchRole} disabled={switching}>
-              <ArrowLeftRight className="h-4 w-4" />
-              <span className="hidden sm:inline">
-                {isWorker ? t('switchToCustomer') : t('switchToWorker')}
-              </span>
-            </Button>
-
             <Link
               to="/notifications"
               className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"

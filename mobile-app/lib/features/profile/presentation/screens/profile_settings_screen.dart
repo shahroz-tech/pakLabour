@@ -196,25 +196,6 @@ class ProfileSettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // Switch Role (Customer <-> Worker without duplicate account)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.swap_horiz, color: AppColors.primaryNavy),
-              title: Text(
-                user?.isWorkerMode == true ? l10n.t('switch_to_customer') : l10n.t('switch_to_worker'),
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: const Text('Use the same account to hire workers or offer your construction services.'),
-              onTap: () async {
-                await ref.read(authControllerProvider.notifier).switchRole();
-                if (!context.mounted) return;
-                final updated = ref.read(authControllerProvider).user!;
-                context.go(updated.isWorkerMode ? '/worker/home' : '/customer/home');
-              },
-            ),
-          ),
-          const SizedBox(height: 10),
-
           // Language Selector (English / Urdu RTL)
           Card(
             child: Padding(
