@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Info, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FeedbackBanner } from '@/components/shared/FeedbackBanner';
@@ -72,6 +72,25 @@ export function MilestoneCheckoutPage() {
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Fund Milestone (PKR)</h1>
         <p className="text-sm text-slate-600">Select Easypaisa or JazzCash to fund this milestone stage.</p>
+      </div>
+
+      <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <div className="space-y-1.5">
+          <p className="font-bold">Direct Peer-to-Peer Payments Active</p>
+          <p>
+            Pak-Labour does not use a merchant payment gateway or collect funds. Pay the worker directly via JazzCash or
+            Easypaisa from your Order Milestones page after approving their work.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => navigate(state.orderId ? `/orders/${state.orderId}` : '/customer/projects')}
+          >
+            Go to Order Milestones (Direct Payment)
+          </Button>
+        </div>
       </div>
 
       <Card>

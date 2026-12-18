@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRouter } from '@/app/router/AppRouter';
-import { marketplaceService, ordersService, paymentsService } from '@/services/apiServices';
+import { directPaymentsService, marketplaceService, ordersService, paymentsService } from '@/services/apiServices';
 import { useAuthStore } from '@/stores/authStore';
 
 vi.mock('@/services/apiServices', () => ({
@@ -35,6 +35,15 @@ vi.mock('@/services/apiServices', () => ({
     getWorkerEarnings: vi.fn(),
     getWithdrawals: vi.fn(),
     requestWithdrawal: vi.fn()
+  },
+  directPaymentsService: {
+    getWorkerPaymentMethods: vi.fn().mockResolvedValue([]),
+    getOrderPaymentMethods: vi.fn().mockResolvedValue({ workerName: 'Ustad Tariq', methods: [] }),
+    getOrderPayments: vi.fn().mockResolvedValue([]),
+    reportOrderPayment: vi.fn(),
+    confirmOrderPayment: vi.fn(),
+    disputeOrderPayment: vi.fn(),
+    cancelOrderPayment: vi.fn()
   },
   commsService: {
     getNotifications: vi.fn().mockResolvedValue([]),
@@ -213,5 +222,187 @@ describe('Pak-Labour Milestones, Bids & Payments Workflows', () => {
     expect((await screen.findAllByText('PKR 28,500')).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Withdraw Money' }));
     expect(await screen.findByText(/Mobile Wallet Number/i)).toBeInTheDocument();
+  });
+
+  it('allows customer to open direct JazzCash/Easypaisa modal and report Payment Sent', async () => {
+    useAuthStore.getState().setSession({
+      accessToken: 't',
+      refreshToken: 'r',
+      user: {
+        id: 'c-u1',
+        fullName: 'Bilal Customer',
+        email: 'bilal@paklabour.pk',
+        accountType: 'CUSTOMER',
+        activeRole: 'CUSTOMER',
+        preferredLanguage: 'en',
+        city: 'Lahore'
+      }
+    });
+    vi.mocked(ordersService.getOrderDetail).mockResolvedValue({
+      id: 'ord-direct-1',
+      orderRef: 'PL-ORD-99',
+      jobId: 'j1',
+      orderStatus: 'IN_PROGRESS',
+      agreedAmountPkr: 1000,
+      platformCommissionPkr: 0,
+      createdAt: new Date().toISOString(),
+      job: { id: 'j1', title: 'Electrician Work' },
+      customer: { id: 'c1', user: { id: 'c-u1', fullName: 'Bilal Customer' } },
+      worker: { id: 'w1', user: { id: 'w-u1', fullName: 'Ustad Tariq' } },
+      milestones: [
+        {
+          id: 'ms-dir-1',
+          projectId: 'ord-direct-1',
+          sequenceNumber: 1,
+          title: 'Complete Project Work',
+          description: 'Wiring & switchboard',
+          amountPkr: 1000,
+          status: 'APPROVED',
+          paymentStatus: 'UNPAID',
+          revisionCount: 0,
+          maxRevisions: 3
+        }
+      ]
+    });
+    vi.mocked(directPaymentsService.getOrderPaymentMethods).mockResolvedValue({
+      workerName: 'Ustad Tariq',
+      methods: [
+        {
+          id: 'pm-1',
+          method: 'JAZZCASH',
+          accountTitle: 'Muhammad Tariq',
+          accountNumber: '03001234567',
+          isDefault: true,
+          ownershipConfirmed: true
+        }
+      ]
+    });
+    vi.mocked(directPaymentsService.getOrderPayments).mockResolvedValue([]);
+    vi.mocked(directPaymentsService.reportOrderPayment).mockResolvedValue({
+      id: 'dp-1',
+      projectId: 'ord-direct-1',
+      milestoneId: 'ms-dir-1',
+      method: 'JAZZCASH',
+      amountPkr: 1000,
+      status: 'PAYMENT_REPORTED',
+      createdAt: new Date().toISOString()
+    });
+
+    const user = userEvent.setup();
+    renderAt('/orders/ord-direct-1');
+
+    const payBtn = await screen.findByRole('button', { name: /Pay PKR 1,000 Directly/i });
+    await user.click(payBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('03001234567')).toBeInTheDocument();
+    await user.type(within(dialog).getByPlaceholderText(/TID 1234567890/i), 'TID-998877');
+    await user.click(within(dialog).getByRole('button', { name: /Payment Sent/i }));
+
+    await waitFor(() => {
+      expect(directPaymentsService.reportOrderPayment).toHaveBeenCalledWith(
+        'ord-direct-1',
+        expect.objectContaining({
+          milestoneId: 'ms-dir-1',
+          method: 'JAZZCASH',
+          transactionRef: 'TID-998877'
+        })
+      );
+    });
+  });
+
+  it('allows worker to confirm receipt or report payment not received on OrderDetailMilestonesPage', async () => {
+    useAuthStore.getState().setSession({
+      accessToken: 't',
+      refreshToken: 'r',
+      user: {
+        id: 'w-u1',
+        fullName: 'Ustad Tariq',
+        email: 'tariq@paklabour.pk',
+        accountType: 'WORKER',
+        activeRole: 'WORKER',
+        preferredLanguage: 'en',
+        city: 'Lahore'
+      }
+    });
+    vi.mocked(ordersService.getOrderDetail).mockResolvedValue({
+      id: 'ord-direct-2',
+      orderRef: 'PL-ORD-100',
+      jobId: 'j2',
+      orderStatus: 'IN_PROGRESS',
+      agreedAmountPkr: 2500,
+      platformCommissionPkr: 0,
+      createdAt: new Date().toISOString(),
+      job: { id: 'j2', title: 'Plumbing Repair' },
+      customer: { id: 'c1', user: { id: 'c-u1', fullName: 'Bilal Customer' } },
+      worker: { id: 'w1', user: { id: 'w-u1', fullName: 'Ustad Tariq' } },
+      milestones: [
+        {
+          id: 'ms-dir-2',
+          projectId: 'ord-direct-2',
+          sequenceNumber: 1,
+          title: 'Sink Valve Replacement',
+          description: 'Replace main valve',
+          amountPkr: 2500,
+          status: 'APPROVED',
+          paymentStatus: 'PAYMENT_REPORTED',
+          revisionCount: 0,
+          maxRevisions: 3
+        }
+      ]
+    });
+    vi.mocked(directPaymentsService.getOrderPayments).mockResolvedValue([
+      {
+        id: 'dp-2',
+        projectId: 'ord-direct-2',
+        milestoneId: 'ms-dir-2',
+        method: 'EASYPAISA',
+        amountPkr: 2500,
+        status: 'PAYMENT_REPORTED',
+        transactionRef: 'EP-55511',
+        createdAt: new Date().toISOString()
+      }
+    ]);
+    vi.mocked(directPaymentsService.confirmOrderPayment).mockResolvedValue({
+      id: 'dp-2',
+      projectId: 'ord-direct-2',
+      milestoneId: 'ms-dir-2',
+      method: 'EASYPAISA',
+      amountPkr: 2500,
+      status: 'CONFIRMED',
+      createdAt: new Date().toISOString()
+    });
+    vi.mocked(directPaymentsService.disputeOrderPayment).mockResolvedValue({
+      id: 'dp-2',
+      projectId: 'ord-direct-2',
+      milestoneId: 'ms-dir-2',
+      method: 'EASYPAISA',
+      amountPkr: 2500,
+      status: 'DISPUTED',
+      disputeReason: 'No SMS or balance received',
+      createdAt: new Date().toISOString()
+    });
+
+    const user = userEvent.setup();
+    renderAt('/orders/ord-direct-2');
+
+    const confirmBtn = await screen.findByRole('button', { name: /Confirm Payment Received/i });
+    await user.click(confirmBtn);
+    await waitFor(() => {
+      expect(directPaymentsService.confirmOrderPayment).toHaveBeenCalledWith('ord-direct-2', 'dp-2');
+    });
+
+    await user.click(screen.getByRole('button', { name: /Report Payment Not Received/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox'), 'No SMS or balance received');
+    await user.click(within(dialog).getByRole('button', { name: /Report Not Received/i }));
+
+    await waitFor(() => {
+      expect(directPaymentsService.disputeOrderPayment).toHaveBeenCalledWith(
+        'ord-direct-2',
+        'dp-2',
+        'No SMS or balance received'
+      );
+    });
   });
 });

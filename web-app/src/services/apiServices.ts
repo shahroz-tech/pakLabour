@@ -269,6 +269,94 @@ export const paymentsService = {
   }
 };
 
+export const directPaymentsService = {
+  async getWorkerPaymentMethods() {
+    const res = await apiClient.get('/worker/payment-methods');
+    return res.data.data as Array<{
+      id: string;
+      method: 'JAZZCASH' | 'EASYPAISA' | 'RAAST' | 'BANK_TRANSFER' | 'CASH';
+      accountTitle: string;
+      accountNumber: string;
+      bankName?: string | null;
+      qrImageUrl?: string | null;
+      ownershipConfirmed?: boolean;
+      isDefault: boolean;
+    }>;
+  },
+  async addWorkerPaymentMethod(payload: {
+    method: 'JAZZCASH' | 'EASYPAISA' | 'RAAST' | 'BANK_TRANSFER' | 'CASH';
+    accountTitle: string;
+    accountNumber: string;
+    bankName?: string;
+    ownershipConfirmed: boolean;
+    isDefault?: boolean;
+  }) {
+    const res = await apiClient.post('/worker/payment-methods', payload);
+    return res.data.data;
+  },
+  async deleteWorkerPaymentMethod(id: string) {
+    const res = await apiClient.delete(`/worker/payment-methods/${id}`);
+    return res.data.data;
+  },
+  async getOrderPaymentMethods(orderId: string) {
+    const res = await apiClient.get(`/orders/${orderId}/payment-methods`);
+    return res.data.data as {
+      workerName: string;
+      methods: Array<{
+        id: string;
+        method: 'JAZZCASH' | 'EASYPAISA' | 'RAAST' | 'BANK_TRANSFER' | 'CASH';
+        accountTitle: string;
+        accountNumber: string;
+        bankName?: string | null;
+        qrImageUrl?: string | null;
+        ownershipConfirmed?: boolean;
+        isDefault: boolean;
+      }>;
+    };
+  },
+  async getOrderPayments(orderId: string) {
+    const res = await apiClient.get(`/orders/${orderId}/payments`);
+    return res.data.data as Array<{
+      id: string;
+      projectId: string;
+      milestoneId?: string | null;
+      amountPkr: string | number;
+      method: string;
+      transactionRef?: string | null;
+      note?: string | null;
+      status: string;
+      confirmationMethod?: string | null;
+      disputeReason?: string | null;
+      createdAt: string;
+    }>;
+  },
+  async reportOrderPayment(
+    orderId: string,
+    payload: {
+      milestoneId?: string;
+      method: string;
+      transactionRef?: string;
+      note?: string;
+      idempotencyKey: string;
+    }
+  ) {
+    const res = await apiClient.post(`/orders/${orderId}/payments/report`, payload);
+    return res.data.data;
+  },
+  async confirmOrderPayment(orderId: string, paymentId: string) {
+    const res = await apiClient.post(`/orders/${orderId}/payments/${paymentId}/confirm`);
+    return res.data.data;
+  },
+  async disputeOrderPayment(orderId: string, paymentId: string, reason?: string) {
+    const res = await apiClient.post(`/orders/${orderId}/payments/${paymentId}/dispute`, reason ? { reason } : {});
+    return res.data.data;
+  },
+  async cancelOrderPayment(orderId: string, paymentId: string) {
+    const res = await apiClient.post(`/orders/${orderId}/payments/${paymentId}/cancel`);
+    return res.data.data;
+  }
+};
+
 export const commsService = {
   async getPublicContent() {
     const res = await apiClient.get('/content/public');

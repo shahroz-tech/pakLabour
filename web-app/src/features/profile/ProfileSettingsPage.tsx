@@ -9,7 +9,7 @@ import { FeedbackBanner } from '@/components/shared/FeedbackBanner';
 import { getApiErrorMessage } from '@/lib/api';
 import { PAKISTANI_CITIES } from '@/lib/utils';
 import { applyDocumentLanguage } from '@/locales/i18n';
-import { authService, marketplaceService } from '@/services/apiServices';
+import { authService, directPaymentsService, marketplaceService } from '@/services/apiServices';
 import { useAuthStore } from '@/stores/authStore';
 
 export function ProfileSettingsPage() {
@@ -35,12 +35,25 @@ export function ProfileSettingsPage() {
   const [cnicMask, setCnicMask] = useState('');
   const [cnicDocUrl, setCnicDocUrl] = useState('');
 
+  // Worker Direct Payment Methods
+  const [pmType, setPmType] = useState<'JAZZCASH' | 'EASYPAISA' | 'RAAST' | 'BANK_TRANSFER' | 'CASH'>('JAZZCASH');
+  const [pmTitle, setPmTitle] = useState('');
+  const [pmNumber, setPmNumber] = useState('');
+  const [pmBank, setPmBank] = useState('');
+  const [pmOwned, setPmOwned] = useState(false);
+
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const { data: skills = [] } = useQuery({
     queryKey: ['profile-skills'],
     queryFn: () => marketplaceService.getSkills()
+  });
+
+  const { data: paymentMethods = [], refetch: refetchPaymentMethods } = useQuery({
+    queryKey: ['worker-direct-payment-methods'],
+    queryFn: () => directPaymentsService.getWorkerPaymentMethods(),
+    enabled: user?.activeRole === 'WORKER'
   });
 
   const handleSaveBasic = async (e: React.FormEvent) => {
@@ -96,6 +109,32 @@ export function ProfileSettingsPage() {
         documentUrls: [cnicDocUrl.trim()]
       });
       setMsg({ type: 'success', text: 'Verification submitted cleanly. Admin review is now Pending.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: getApiErrorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddPaymentMethod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      await directPaymentsService.addWorkerPaymentMethod({
+        method: pmType,
+        accountTitle: pmTitle.trim(),
+        accountNumber: pmNumber.trim(),
+        bankName: pmType === 'BANK_TRANSFER' ? pmBank.trim() : undefined,
+        ownershipConfirmed: pmOwned,
+        isDefault: paymentMethods.length === 0
+      });
+      setPmTitle('');
+      setPmNumber('');
+      setPmBank('');
+      setPmOwned(false);
+      await refetchPaymentMethods();
+      setMsg({ type: 'success', text: 'Direct payment method saved.' });
     } catch (err) {
       setMsg({ type: 'error', text: getApiErrorMessage(err) });
     } finally {
@@ -269,6 +308,75 @@ export function ProfileSettingsPage() {
                   <Input value={cnicDocUrl} onChange={(e) => setCnicDocUrl(e.target.value)} placeholder="https://..." required />
                 </div>
                 <Button type="submit" variant="accent" disabled={busy}>Submit for Admin Verification</Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>My Payment Details (Direct JazzCash / Easypaisa / Bank)</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-xs text-slate-600">
+                Shown only to the customer of an accepted order. Never enter wallet PINs, passwords, or OTPs.
+              </p>
+              {paymentMethods.length > 0 && (
+                <div className="space-y-2">
+                  {paymentMethods.map((m) => (
+                    <div key={m.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-sm">
+                      <div>
+                        <p className="font-bold">{m.method} {m.bankName ? `(${m.bankName})` : ''}</p>
+                        <p className="text-xs text-slate-600">{m.accountTitle} · {m.accountNumber}</p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="danger"
+                        onClick={async () => {
+                          await directPaymentsService.deleteWorkerPaymentMethod(m.id);
+                          await refetchPaymentMethods();
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form onSubmit={handleAddPaymentMethod} className="space-y-3 border-t border-slate-100 pt-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Provider</label>
+                    <Select value={pmType} onChange={(e) => setPmType(e.target.value as typeof pmType)}>
+                      <option value="JAZZCASH">JazzCash</option>
+                      <option value="EASYPAISA">Easypaisa</option>
+                      <option value="RAAST">Raast</option>
+                      <option value="BANK_TRANSFER">Bank Transfer</option>
+                      <option value="CASH">Cash</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Account Holder Name</label>
+                    <Input value={pmTitle} onChange={(e) => setPmTitle(e.target.value)} required />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">
+                      {pmType === 'JAZZCASH' || pmType === 'EASYPAISA' ? 'Mobile Number (03XXXXXXXXX)' : 'Account / IBAN'}
+                    </label>
+                    <Input value={pmNumber} onChange={(e) => setPmNumber(e.target.value)} required />
+                  </div>
+                  {pmType === 'BANK_TRANSFER' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold">Bank Name</label>
+                      <Input value={pmBank} onChange={(e) => setPmBank(e.target.value)} required />
+                    </div>
+                  )}
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input type="checkbox" checked={pmOwned} onChange={(e) => setPmOwned(e.target.checked)} required />
+                  I confirm that I own and control this receiving account.
+                </label>
+                <Button type="submit" disabled={busy}>Save Payment Method</Button>
               </form>
             </CardContent>
           </Card>

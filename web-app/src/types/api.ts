@@ -126,6 +126,40 @@ export type MilestoneStatus =
   | 'REFUNDED'
   | 'CANCELLED';
 
+export type DirectPaymentStatus =
+  | 'UNPAID'
+  | 'PAYMENT_REPORTED'
+  | 'CONFIRMED'
+  | 'DISPUTED'
+  | 'CANCELLED';
+
+export interface WorkerPaymentMethod {
+  id: string;
+  method: 'JAZZCASH' | 'EASYPAISA' | 'RAAST' | 'BANK_TRANSFER' | 'CASH';
+  accountTitle: string;
+  accountNumber: string;
+  bankName?: string | null;
+  qrImageUrl?: string | null;
+  ownershipConfirmed?: boolean;
+  isDefault: boolean;
+}
+
+export interface DirectPayment {
+  id: string;
+  projectId: string;
+  milestoneId?: string | null;
+  amountPkr: string | number;
+  method: string;
+  transactionRef?: string | null;
+  note?: string | null;
+  status: DirectPaymentStatus;
+  confirmationMethod?: string | null;
+  disputeReason?: string | null;
+  reportedAt?: string;
+  confirmedAt?: string | null;
+  createdAt: string;
+}
+
 export interface ProjectMilestone {
   id: string;
   projectId: string;
@@ -135,6 +169,7 @@ export interface ProjectMilestone {
   deliverables?: string | null;
   amountPkr: string | number;
   status: MilestoneStatus;
+  paymentStatus?: DirectPaymentStatus;
   revisionCount: number;
   maxRevisions: number;
   expectedEndDate?: string | null;
@@ -164,6 +199,7 @@ export interface OrderDetail {
   contractTerms?: string | null;
   scopeOfWork?: string | null;
   orderStatus: string;
+  paymentStatus?: DirectPaymentStatus;
   createdAt: string;
   completedAt?: string | null;
   job?: { id: string; title: string; city?: string; area?: string };
