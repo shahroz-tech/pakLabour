@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/errors';
 import { logger } from '../config/logger';
@@ -25,6 +26,36 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         code: 'VALIDATION_ERROR',
         message: 'Validation failed',
         details: err.flatten().fieldErrors
+      },
+      requestId: req.requestId
+    });
+    return;
+  }
+
+  if (
+    err instanceof Prisma.PrismaClientKnownRequestError ||
+    err instanceof Prisma.PrismaClientUnknownRequestError ||
+    err instanceof Prisma.PrismaClientInitializationError
+  ) {
+    logger.error(
+      {
+        requestId: req.requestId,
+        path: req.originalUrl,
+        method: req.method,
+        prismaCode: err instanceof Prisma.PrismaClientKnownRequestError ? err.code : undefined,
+        err: err.message
+      },
+      'Database error'
+    );
+
+    const isTimeout = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2028';
+    res.status(isTimeout ? 503 : 500).json({
+      success: false,
+      error: {
+        code: isTimeout ? 'DATABASE_TIMEOUT' : 'DATABASE_ERROR',
+        message: isTimeout
+          ? 'The database took too long to respond. Please try again.'
+          : 'A database error occurred while processing your request.'
       },
       requestId: req.requestId
     });

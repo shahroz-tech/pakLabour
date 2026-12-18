@@ -135,25 +135,34 @@ mobileDirectPaymentsRouter.post(
       const input = req.body as z.infer<typeof paymentMethodSchema>;
       const normalizedNumber = normalizeAccountNumber(input.method, input.accountNumber);
 
-      const created = await prisma.$transaction(async (tx) => {
-        if (input.isDefault) {
-          await tx.workerPaymentMethod.updateMany({ where: { workerId }, data: { isDefault: false } });
-        }
-        const count = await tx.workerPaymentMethod.count({ where: { workerId, isActive: true } });
-        return tx.workerPaymentMethod.create({
-          data: {
-            workerId,
-            method: input.method,
-            accountTitle: input.accountTitle,
-            accountNumber: normalizedNumber,
-            bankName: input.bankName ?? null,
-            qrImageUrl: input.qrImageUrl ?? null,
-            ownershipConfirmed: input.ownershipConfirmed,
-            ownershipConfirmedAt: input.ownershipConfirmed ? new Date() : null,
-            isDefault: input.isDefault || count === 0
+      const created = await prisma.$transaction(
+        async (tx) => {
+          let makeDefault = Boolean(input.isDefault);
+          if (makeDefault) {
+            await tx.workerPaymentMethod.updateMany({ where: { workerId }, data: { isDefault: false } });
+          } else {
+            const anyExisting = await tx.workerPaymentMethod.findFirst({
+              where: { workerId, isActive: true },
+              select: { id: true }
+            });
+            if (!anyExisting) makeDefault = true;
           }
-        });
-      });
+          return tx.workerPaymentMethod.create({
+            data: {
+              workerId,
+              method: input.method,
+              accountTitle: input.accountTitle,
+              accountNumber: normalizedNumber,
+              bankName: input.bankName ?? null,
+              qrImageUrl: input.qrImageUrl ?? null,
+              ownershipConfirmed: input.ownershipConfirmed,
+              ownershipConfirmedAt: input.ownershipConfirmed ? new Date() : null,
+              isDefault: makeDefault
+            }
+          });
+        },
+        { maxWait: 10_000, timeout: 25_000 }
+      );
 
       sendSuccess(res, created, 201);
     } catch (err) {
