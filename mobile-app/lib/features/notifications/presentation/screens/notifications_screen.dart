@@ -1,42 +1,49 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../authentication/presentation/auth_controller.dart';
 import '../../../chat/data/comms_repository.dart';
 
-final notificationsListProvider = FutureProvider.autoDispose((ref) {
+final notificationsListProvider = FutureProvider((ref) {
+  // Cached between tab switches; refreshes automatically when the user changes.
+  ref.watch(authControllerProvider);
   return ref.watch(commsRepositoryProvider).fetchNotifications();
 });
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
 
-  Future<void> _openNotification(
+  void _openNotification(
     BuildContext context,
     WidgetRef ref,
     Map<String, dynamic> notification,
-  ) async {
-    await ref.read(commsRepositoryProvider).markNotificationRead(notification['id'] as String);
+  ) {
+    // Mark as read in the background so navigation is instant instead of waiting
+    // for the network round-trip before the target page opens.
+    final id = notification['id'] as String?;
+    if (id != null && notification['isRead'] != true) {
+      unawaited(ref.read(commsRepositoryProvider).markNotificationRead(id));
+    }
     ref.invalidate(notificationsListProvider);
-    if (!context.mounted) return;
 
     final metadata = (notification['metadata'] as Map<String, dynamic>?) ?? const {};
     final deepLink = metadata['deepLink'] as String?;
     if (deepLink == null || deepLink.isEmpty) return;
 
     final isWorker = ref.read(authControllerProvider).user?.isWorkerMode ?? false;
-    if (deepLink.startsWith('/orders/')) {
-      context.push(deepLink);
-    } else if (deepLink.startsWith('/chat/')) {
-      context.push(deepLink);
+    if (deepLink.startsWith('/orders/') || deepLink.startsWith('/chat/')) {
+      pushOnce(context, deepLink);
     } else if (deepLink.startsWith('/jobs/')) {
       final jobId = deepLink.substring('/jobs/'.length);
       if (isWorker) {
         context.go('/worker/find-jobs');
       } else {
-        context.push('/customer/jobs/$jobId/proposals');
+        pushOnce(context, '/customer/jobs/$jobId/proposals');
       }
     }
   }
@@ -47,6 +54,11 @@ class NotificationsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: AppBackButton(
+          homeLocation: (ref.read(authControllerProvider).user?.isWorkerMode ?? false)
+              ? '/worker/home'
+              : '/customer/home',
+        ),
         title: const Text('Notifications'),
         actions: [
           TextButton(

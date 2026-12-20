@@ -52,6 +52,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Center(child: PakLabourLogo(size: 88)),
+                const SizedBox(height: 12),
                 if (authState.errorMessage != null) ...[
                   LabourErrorBanner(message: authState.errorMessage!),
                   const SizedBox(height: 16),

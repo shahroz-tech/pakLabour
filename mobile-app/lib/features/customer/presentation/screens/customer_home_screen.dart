@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
@@ -11,7 +12,7 @@ import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../orders/data/orders_repository.dart';
 import '../../../projects/data/marketplace_repository.dart';
 
-final customerHomeDataProvider = FutureProvider.autoDispose((ref) async {
+final customerHomeDataProvider = FutureProvider((ref) async {
   final market = ref.watch(marketplaceRepositoryProvider);
   final ordersRepo = ref.watch(ordersRepositoryProvider);
   final user = ref.watch(authControllerProvider).user;
@@ -46,7 +47,18 @@ class CustomerHomeScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () => ref.refresh(customerHomeDataProvider.future),
         child: asyncData.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: const [
+              LabourSkeleton(width: double.infinity, height: 150, radius: 14),
+              SizedBox(height: 16),
+              LabourSkeleton(width: double.infinity, height: 52, radius: 10),
+              SizedBox(height: 20),
+              LabourSkeletonCard(),
+              SizedBox(height: 10),
+              LabourSkeletonCard(),
+            ],
+          ),
           error: (err, _) => Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: LabourErrorBanner(
@@ -58,35 +70,18 @@ class CustomerHomeScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
               // Primary Action: Post a Job
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryNavy,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Need a Mason, Electrician or Plumber?',
-                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Post your construction job and receive prices with clear milestones.',
-                      style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 14),
-                    ),
-                    const SizedBox(height: 14),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.accentAmber,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () => context.push('/customer/post-job'),
-                      icon: const Icon(Icons.add_circle_outline),
-                      label: Text(l10n.t('post_job')),
-                    ),
-                  ],
+              GradientHeroBanner(
+                icon: Icons.handyman_outlined,
+                title: 'Need a Mason, Electrician or Plumber?',
+                subtitle: 'Post your construction job and receive prices with clear milestones.',
+                action: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.accentAmber,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => pushOnce(context, '/customer/post-job'),
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: Text(l10n.t('post_job')),
                 ),
               ),
               const SizedBox(height: 16),
@@ -198,7 +193,7 @@ class _OrderPreviewCard extends StatelessWidget {
           ),
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.push('/orders/${order.id}'),
+        onTap: () => pushOnce(context, '/orders/${order.id}'),
       ),
     );
   }
@@ -212,7 +207,7 @@ class _WorkerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: InkWell(
-        onTap: () => context.push('/workers/${worker.id}'),
+        onTap: () => pushOnce(context, '/workers/${worker.id}'),
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         child: Padding(
           padding: const EdgeInsets.all(14),

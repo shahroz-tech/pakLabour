@@ -47,14 +47,14 @@ Future<File?> pickImageFile(BuildContext context, {bool allowCamera = true}) asy
 
 /// Downsizes and re-encodes an image to reduce upload size.
 /// Falls back to the original file if compression is unsupported.
-Future<File> compressImage(File input) async {
+Future<File> compressImage(File input, {int minSide = 1600, int quality = 82}) async {
   try {
     final output = await FlutterImageCompress.compressAndGetFile(
       input.path,
       '${input.path}.cmp.jpg',
-      quality: 82,
-      minWidth: 1600,
-      minHeight: 1600,
+      quality: quality,
+      minWidth: minSide,
+      minHeight: minSide,
     );
     return output != null ? File(output.path) : input;
   } catch (_) {
@@ -314,18 +314,31 @@ class _ImageUploadFieldState extends ConsumerState<ImageUploadField> {
       );
     }
     if (item.uploading) {
-      return Container(
-        color: AppColors.surface,
-        child: Center(
-          child: SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(
-              strokeWidth: 3,
-              value: item.progress > 0 ? item.progress : null,
+      // Show the picked photo instantly with a loading overlay on top, so the
+      // user gets immediate visual feedback while the upload runs.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.file(
+            item.local,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => Container(color: AppColors.surface),
+          ),
+          Container(
+            color: Colors.black.withOpacity(0.35),
+            child: Center(
+              child: SizedBox(
+                width: 26,
+                height: 26,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  value: item.progress > 0 ? item.progress : null,
+                  valueColor: const AlwaysStoppedAnimation(Colors.white),
+                ),
+              ),
             ),
           ),
-        ),
+        ],
       );
     }
     final stored = item.stored;

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
@@ -126,7 +126,7 @@ class WorkerProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 20),
             ElevatedButton.icon(
-              onPressed: () => context.push('/customer/post-job'),
+              onPressed: () => pushOnce(context, '/customer/post-job'),
               icon: const Icon(Icons.work_outline),
               label: const Text('Post a Job & Invite Worker'),
             ),
@@ -151,7 +151,7 @@ class WorkerProfileScreen extends ConsumerWidget {
       final other = (conversation['otherUser'] as Map<String, dynamic>?) ?? const {};
       final name = (other['fullName'] as String?) ?? worker.fullName;
       if (!context.mounted) return;
-      context.push('/chat/${conversation['id']}', extra: name);
+      pushOnce(context, '/chat/${conversation['id']}', extra: name);
     } catch (err) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err.toString())));

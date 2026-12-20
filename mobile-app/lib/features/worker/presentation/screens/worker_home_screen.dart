@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../authentication/presentation/auth_controller.dart';
@@ -10,7 +11,7 @@ import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../orders/data/orders_repository.dart';
 import '../../../projects/data/marketplace_repository.dart';
 
-final workerHomeDataProvider = FutureProvider.autoDispose((ref) async {
+final workerHomeDataProvider = FutureProvider((ref) async {
   final user = ref.watch(authControllerProvider).user;
   final jobsFuture = ref.watch(marketplaceRepositoryProvider).searchJobs(city: user?.city);
   final ordersFuture = ref.watch(ordersRepositoryProvider).fetchMyOrders();
@@ -37,7 +38,7 @@ class WorkerHomeScreen extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: 'Messages',
-            onPressed: () => context.push('/messages'),
+            onPressed: () => pushOnce(context, '/messages'),
             icon: const Icon(Icons.chat_bubble_outline),
           ),
           const NotificationBellButton(),
@@ -46,7 +47,20 @@ class WorkerHomeScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () => ref.refresh(workerHomeDataProvider.future),
         child: asyncData.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: const [
+              LabourSkeleton(width: double.infinity, height: 48, radius: 14),
+              SizedBox(height: 14),
+              LabourSkeleton(width: double.infinity, height: 130, radius: 14),
+              SizedBox(height: 14),
+              LabourSkeleton(width: double.infinity, height: 52, radius: 10),
+              SizedBox(height: 20),
+              LabourSkeletonCard(),
+              SizedBox(height: 10),
+              LabourSkeletonCard(),
+            ],
+          ),
           error: (err, _) => Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: LabourErrorBanner(
@@ -80,28 +94,10 @@ class WorkerHomeScreen extends ConsumerWidget {
               const SizedBox(height: 14),
 
               // Earnings Summary
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryNavy,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Available to Withdraw', style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 13)),
-                    const SizedBox(height: 4),
-                    Text(
-                      CurrencyFormatter.formatPkr(data.wallet.availableBalancePkr),
-                      style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Pending Milestone Work: ${CurrencyFormatter.formatPkr(data.wallet.pendingEarningsPkr)}',
-                      style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 13),
-                    ),
-                  ],
-                ),
+              GradientHeroBanner(
+                icon: Icons.account_balance_wallet_outlined,
+                title: CurrencyFormatter.formatPkr(data.wallet.availableBalancePkr),
+                subtitle: 'Available to Withdraw\nPending Milestone Work: ${CurrencyFormatter.formatPkr(data.wallet.pendingEarningsPkr)}',
               ),
               const SizedBox(height: 14),
 
@@ -149,7 +145,7 @@ class WorkerHomeScreen extends ConsumerWidget {
                           ),
                           trailing: ElevatedButton(
                             style: ElevatedButton.styleFrom(minimumSize: const Size(110, 44)),
-                            onPressed: () => context.push('/worker/jobs/${job.id}/propose', extra: job),
+                            onPressed: () => pushOnce(context, '/worker/jobs/${job.id}/propose', extra: job),
                             child: Text(l10n.t('send_your_price')),
                           ),
                         ),

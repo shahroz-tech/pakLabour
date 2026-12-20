@@ -21,6 +21,28 @@ class AppColors {
   static const Color warningAmber = Color(0xFFB45309);
   static const Color warningSoft = Color(0xFFFFFBEB);
   static const Color infoSlate = Color(0xFF334155);
+
+  // Vibrant accents used for gradient hero banners and category tints.
+  static const Color brandBlue = Color(0xFF1565A0);
+  static const Color brandTeal = Color(0xFF1487A6);
+  static const Color categorySoft = Color(0xFFEFF6FF);
+}
+
+/// Reusable gradients for hero banners and CTAs.
+class AppGradients {
+  AppGradients._();
+
+  static const LinearGradient hero = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF0F2942), Color(0xFF1565A0), Color(0xFF1487A6)],
+  );
+
+  static const LinearGradient amber = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+  );
 }
 
 class AppSpacing {
@@ -70,7 +92,8 @@ class AppTheme {
       ),
       cardTheme: CardThemeData(
         color: AppColors.surface,
-        elevation: 0,
+        elevation: 1.5,
+        shadowColor: AppColors.primaryNavy.withValues(alpha: 0.12),
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),

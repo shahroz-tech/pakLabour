@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
@@ -272,7 +273,10 @@ class _OrderDetailMilestonesScreenState extends ConsumerState<OrderDetailMilesto
     final payments = ref.watch(orderPaymentsProvider(widget.orderId)).valueOrNull ?? [];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Order & Payments')),
+      appBar: AppBar(
+        leading: AppBackButton(homeLocation: isWorker ? '/worker/home' : '/customer/home'),
+        title: const Text('Order & Payments'),
+      ),
       body: asyncOrder.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) => Padding(
@@ -300,7 +304,7 @@ class _OrderDetailMilestonesScreenState extends ConsumerState<OrderDetailMilesto
               if (order.orderStatus == 'COMPLETED' && !isWorker) ...[
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(backgroundColor: AppColors.successGreen),
-                  onPressed: () => context.push('/orders/${order.id}/review'),
+                  onPressed: () => pushOnce(context, '/orders/${order.id}/review'),
                   icon: const Icon(Icons.star_outline),
                   label: const Text('Rate & Review Worker'),
                 ),

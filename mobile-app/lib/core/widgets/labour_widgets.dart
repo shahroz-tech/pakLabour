@@ -1,5 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../app/theme/app_theme.dart';
+
+/// Pak-Labour brand logo (SVG — scales crisply at any size).
+class PakLabourLogo extends StatelessWidget {
+  const PakLabourLogo({super.key, this.size = 96});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SvgPicture.asset(
+      'assets/images/logo.svg',
+      width: size,
+      height: size,
+      semanticsLabel: 'Pak-Labour',
+    );
+  }
+}
 
 class LabourStatusBadge extends StatelessWidget {
   const LabourStatusBadge({super.key, required this.status});
@@ -115,6 +133,177 @@ class LabourEmptyView extends StatelessWidget {
             Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700), textAlign: TextAlign.center),
             const SizedBox(height: 6),
             Text(subtitle, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary), textAlign: TextAlign.center),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Gradient hero banner used at the top of home screens and detail headers.
+class GradientHeroBanner extends StatelessWidget {
+  const GradientHeroBanner({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.icon,
+    this.action,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData? icon;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: AppGradients.hero,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryNavy.withValues(alpha: 0.25),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, color: Colors.white, size: 26),
+            const SizedBox(height: 10),
+          ],
+          Text(
+            title,
+            style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            style: const TextStyle(color: Color(0xFFD9EAF5), fontSize: 14, height: 1.35),
+          ),
+          if (action != null) ...[
+            const SizedBox(height: 14),
+            action!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Elevated button that shows an inline spinner and blocks repeated taps while
+/// [isLoading] is true — prevents double submissions without extra state.
+class LoadingButton extends StatelessWidget {
+  const LoadingButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.isLoading = false,
+    this.icon,
+    this.backgroundColor,
+    this.foregroundColor,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool isLoading;
+  final IconData? icon;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        disabledBackgroundColor: backgroundColor ?? AppColors.primaryNavy,
+        disabledForegroundColor: Colors.white,
+      ),
+      onPressed: isLoading ? null : onPressed,
+      child: isLoading
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            )
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 20), const SizedBox(width: 8)],
+                Text(label),
+              ],
+            ),
+    );
+  }
+}
+
+/// Pulsing placeholder block used while data loads, in place of blank spinners.
+class LabourSkeleton extends StatefulWidget {
+  const LabourSkeleton({super.key, this.width, this.height = 14, this.radius = 8});
+
+  final double? width;
+  final double height;
+  final double radius;
+
+  @override
+  State<LabourSkeleton> createState() => _LabourSkeletonState();
+}
+
+class _LabourSkeletonState extends State<LabourSkeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, __) => Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: Color.lerp(const Color(0xFFE2E8F0), const Color(0xFFF1F5F9), _controller.value),
+          borderRadius: BorderRadius.circular(widget.radius),
+        ),
+      ),
+    );
+  }
+}
+
+/// Card-shaped skeleton matching the layout of list rows, for loading states.
+class LabourSkeletonCard extends StatelessWidget {
+  const LabourSkeletonCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const Card(
+      child: Padding(
+        padding: EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LabourSkeleton(width: 160, height: 16),
+            SizedBox(height: 10),
+            LabourSkeleton(width: double.infinity, height: 12),
+            SizedBox(height: 8),
+            LabourSkeleton(width: 220, height: 12),
           ],
         ),
       ),

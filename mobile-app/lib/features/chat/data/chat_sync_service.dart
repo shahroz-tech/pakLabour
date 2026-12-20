@@ -111,6 +111,8 @@ class ChatSyncService {
     int? audioDurationSec,
     String? localFilePath,
     String? existingClientMessageId,
+    void Function(List<Map<String, dynamic>> messages)? onOptimistic,
+    void Function(double progress)? onProgress,
   }) async {
     final clientId = existingClientMessageId ?? _uuid.v4();
     final nowIso = DateTime.now().toUtc().toIso8601String();
@@ -136,7 +138,11 @@ class ChatSyncService {
     var updatedList = await _localStore.upsertMessage(userId, conversationId, optimistic);
     await _localStore.enqueueOutbox(userId, optimistic);
 
-    final sentResult = await _transmitOutboxItem(userId, optimistic);
+    // Surface the optimistic bubble to the UI immediately, before the
+    // (potentially slow) upload + network round-trip completes.
+    onOptimistic?.call(updatedList);
+
+    final sentResult = await _transmitOutboxItem(userId, optimistic, onProgress: onProgress);
     if (sentResult != null) {
       updatedList = sentResult;
     } else {
@@ -148,8 +154,9 @@ class ChatSyncService {
 
   Future<List<Map<String, dynamic>>?> _transmitOutboxItem(
     String userId,
-    Map<String, dynamic> item,
-  ) async {
+    Map<String, dynamic> item, {
+    void Function(double progress)? onProgress,
+  }) async {
     final clientId = item['clientMessageId'] as String?;
     final convId = item['conversationId'] as String?;
     if (clientId == null || convId == null) return null;
@@ -189,6 +196,7 @@ class ChatSyncService {
               category: StorageCategory.chatAttachment,
               entityType: 'conversation',
               entityId: convId,
+              onProgress: onProgress,
             );
             imageUrl = stored.url;
           }

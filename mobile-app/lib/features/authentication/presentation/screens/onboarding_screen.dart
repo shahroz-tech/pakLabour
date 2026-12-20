@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
+import '../../../../core/widgets/labour_widgets.dart';
 
 class OnboardingScreen extends ConsumerWidget {
   const OnboardingScreen({super.key});
@@ -36,12 +37,13 @@ class OnboardingScreen extends ConsumerWidget {
               ),
               const Spacer(),
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
-                  color: AppColors.accentAmberLight,
-                  borderRadius: BorderRadius.circular(20),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: AppColors.border),
                 ),
-                child: const Icon(Icons.engineering, size: 64, color: AppColors.primaryNavy),
+                child: const PakLabourLogo(size: 112),
               ),
               const SizedBox(height: 24),
               Text(
@@ -67,12 +69,12 @@ class OnboardingScreen extends ConsumerWidget {
               ),
               const Spacer(),
               ElevatedButton(
-                onPressed: () => context.push('/register'),
+                onPressed: () => pushOnce(context, '/register'),
                 child: Text(l10n.t('create_account')),
               ),
               const SizedBox(height: 12),
               OutlinedButton(
-                onPressed: () => context.push('/login'),
+                onPressed: () => pushOnce(context, '/login'),
                 child: Text(l10n.t('sign_in')),
               ),
             ],

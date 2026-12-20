@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../chat/data/comms_repository.dart';
 
 /// Unread notification count backing the app-bar badge. Refreshes on open.
@@ -19,8 +19,8 @@ class NotificationBellButton extends ConsumerWidget {
     final unread = ref.watch(unreadNotificationCountProvider).valueOrNull ?? 0;
     return IconButton(
       tooltip: 'Notifications',
-      onPressed: () async {
-        await context.push('/notifications');
+      onPressed: () {
+        pushOnce(context, '/notifications');
         ref.invalidate(unreadNotificationCountProvider);
       },
       icon: Stack(

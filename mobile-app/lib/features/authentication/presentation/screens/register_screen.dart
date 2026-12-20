@@ -68,6 +68,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Center(child: PakLabourLogo(size: 88)),
+                const SizedBox(height: 14),
                 const Text(
                   'Choose what you want to do on Pak-Labour:',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),

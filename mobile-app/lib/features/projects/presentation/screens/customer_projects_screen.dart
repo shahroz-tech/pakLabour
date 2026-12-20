@@ -3,12 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/labour_widgets.dart';
+import '../../../authentication/presentation/auth_controller.dart';
 import '../../../orders/data/orders_repository.dart';
 import '../../../projects/data/marketplace_repository.dart';
 
-final customerProjectsProvider = FutureProvider.autoDispose((ref) async {
+final customerProjectsProvider = FutureProvider((ref) async {
+  ref.watch(authControllerProvider);
   final jobs = await ref.watch(marketplaceRepositoryProvider).fetchMyCustomerJobs();
   final orders = await ref.watch(ordersRepositoryProvider).fetchMyOrders();
   return (jobs: jobs, orders: orders);
@@ -27,7 +30,7 @@ class CustomerProjectsScreen extends ConsumerWidget {
         title: Text(l10n.t('my_projects')),
         actions: [
           TextButton.icon(
-            onPressed: () => context.push('/customer/post-job'),
+            onPressed: () => pushOnce(context, '/customer/post-job'),
             icon: const Icon(Icons.add),
             label: Text(l10n.t('post_job')),
           ),
@@ -103,7 +106,7 @@ class CustomerProjectsScreen extends ConsumerWidget {
                             ),
                           ),
                           trailing: const Icon(Icons.chevron_right),
-                          onTap: () => context.push('/customer/jobs/${job.id}/proposals'),
+                          onTap: () => pushOnce(context, '/customer/jobs/${job.id}/proposals'),
                         ),
                       ),
                     )),

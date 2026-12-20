@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/constants/pakistani_cities.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
@@ -193,7 +193,7 @@ class _FindWorkersScreenState extends ConsumerState<FindWorkersScreen> {
                                     ),
                                   ),
                                   trailing: const Icon(Icons.chevron_right),
-                                  onTap: () => context.push('/workers/${w.id}'),
+                                  onTap: () => pushOnce(context, '/workers/${w.id}'),
                                 ),
                               );
                             },

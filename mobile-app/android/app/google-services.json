@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "747756280746",
+    "project_id": "pak-labour-ff44c",
+    "storage_bucket": "pak-labour-ff44c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:747756280746:android:53598f79d42c5aa635e9d3",
+        "android_client_info": {
+          "package_name": "pk.paklabour.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDpIM_0FWuWvLxAkLXcfAu4LurNYb5VMzY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

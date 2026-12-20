@@ -67,6 +67,17 @@ class UploadService {
 
   final Dio _dio;
 
+  /// Reused for the raw R2 byte PUT. A bare client (no auth interceptor) so the
+  /// mobile JWT is never sent to Cloudflare, and created once so we don't
+  /// allocate a new HTTP client on every upload.
+  final Dio _storageDio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 60),
+      sendTimeout: const Duration(seconds: 120),
+    ),
+  );
+
   static const Map<String, String> _mimeByExtension = {
     'jpg': 'image/jpeg',
     'jpeg': 'image/jpeg',
@@ -262,14 +273,7 @@ class UploadService {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) async {
-    final uploader = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 60),
-        sendTimeout: const Duration(seconds: 120),
-      ),
-    );
-    await uploader.put(
+    await _storageDio.put(
       uploadUrl,
       data: bytes,
       options: Options(

@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/labour_widgets.dart';
+import '../../../authentication/presentation/auth_controller.dart';
 import '../../../orders/data/orders_repository.dart';
 
-final workerOrdersProvider = FutureProvider.autoDispose((ref) {
+final workerOrdersProvider = FutureProvider((ref) {
+  ref.watch(authControllerProvider);
   return ref.watch(ordersRepositoryProvider).fetchMyOrders();
 });
 
@@ -59,7 +61,7 @@ class WorkerOrdersScreen extends ConsumerWidget {
                           ),
                         ),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/orders/${ord.id}'),
+                        onTap: () => pushOnce(context, '/orders/${ord.id}'),
                       ),
                     );
                   },

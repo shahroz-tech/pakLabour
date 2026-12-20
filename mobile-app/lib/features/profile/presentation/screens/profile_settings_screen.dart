@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/network/providers.dart';
 import '../../../../core/widgets/image_upload_field.dart';
@@ -292,7 +293,7 @@ class ProfileSettingsScreen extends ConsumerWidget {
                 title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: const Text('View conversations with customers.'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/messages'),
+                onTap: () => pushOnce(context, '/messages'),
               ),
             ),
             const SizedBox(height: 10),
@@ -302,7 +303,7 @@ class ProfileSettingsScreen extends ConsumerWidget {
                 title: const Text('Job Alerts & Radius', style: TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: const Text('Choose how far nearby job alerts should reach.'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/worker/alerts'),
+                onTap: () => pushOnce(context, '/worker/alerts'),
               ),
             ),
             const SizedBox(height: 10),

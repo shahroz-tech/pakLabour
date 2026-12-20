@@ -35,5 +35,9 @@ mobile-app/.flutter-plugins-dependencies
 *.keystore
 *.jks
 
+# Firebase Admin SDK service account keys (NEVER commit — server-side secret)
+*firebase-adminsdk*.json
+mobile-app/android/key.properties
+
 # Coverage
 coverage/

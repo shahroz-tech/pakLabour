@@ -14,17 +14,38 @@ class SecureStorageService {
   static const _languageKey = 'pl_language';
   static const _chatDbKey = 'pl_chat_hive_aes_key';
 
+  // In-memory cache of the auth tokens. Reading from platform SecureStorage
+  // (Android Keystore / iOS Keychain) on every HTTP request is slow, so we read
+  // once and keep the values here, updating them on save/clear.
+  String? _cachedAccessToken;
+  String? _cachedRefreshToken;
+
   Future<void> saveTokens({required String accessToken, required String refreshToken}) async {
+    _cachedAccessToken = accessToken;
+    _cachedRefreshToken = refreshToken;
     await Future.wait([
       _storage.write(key: _accessTokenKey, value: accessToken),
       _storage.write(key: _refreshTokenKey, value: refreshToken),
     ]);
   }
 
-  Future<String?> getAccessToken() => _storage.read(key: _accessTokenKey);
-  Future<String?> getRefreshToken() => _storage.read(key: _refreshTokenKey);
+  Future<String?> getAccessToken() async {
+    if (_cachedAccessToken != null) return _cachedAccessToken;
+    final token = await _storage.read(key: _accessTokenKey);
+    _cachedAccessToken = token;
+    return token;
+  }
+
+  Future<String?> getRefreshToken() async {
+    if (_cachedRefreshToken != null) return _cachedRefreshToken;
+    final token = await _storage.read(key: _refreshTokenKey);
+    _cachedRefreshToken = token;
+    return token;
+  }
 
   Future<void> clearTokens() async {
+    _cachedAccessToken = null;
+    _cachedRefreshToken = null;
     await Future.wait([
       _storage.delete(key: _accessTokenKey),
       _storage.delete(key: _refreshTokenKey),

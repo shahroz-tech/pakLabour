@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Pak Labour">
+  <defs>
+    <linearGradient id="plGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2FC455"/>
+      <stop offset="1" stop-color="#12A03F"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Monogram: P -->
+  <g fill="url(#plGreen)">
+    <rect x="232" y="168" width="100" height="250" rx="22"/>
+    <rect x="232" y="168" width="266" height="100" rx="22"/>
+    <rect x="398" y="168" width="100" height="250" rx="22"/>
+    <rect x="232" y="318" width="266" height="100" rx="22"/>
+    <rect x="232" y="556" width="100" height="292" rx="22"/>
+  </g>
+
+  <!-- Monogram: L -->
+  <g fill="url(#plGreen)">
+    <rect x="632" y="168" width="100" height="250" rx="22"/>
+    <rect x="632" y="556" width="100" height="292" rx="22"/>
+    <rect x="632" y="748" width="232" height="100" rx="22"/>
+  </g>
+
+  <!-- Wordmark in the gap between the letter halves -->
+  <text x="512" y="507" text-anchor="middle"
+        font-family="Arial, Helvetica, sans-serif" font-weight="700"
+        font-size="98" letter-spacing="7" fill="#5B6470">PAK LABOUR</text>
+
+  <!-- Construction hard-hat accent inside the L -->
+  <g fill="#0F2942">
+    <path d="M742 636a58 58 0 0 1 116 0z"/>
+    <rect x="716" y="636" width="168" height="18" rx="9"/>
+  </g>
+</svg>

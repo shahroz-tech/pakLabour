@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/constants/pakistani_cities.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
@@ -131,7 +131,7 @@ class _FindJobsScreenState extends ConsumerState<FindJobsScreen> {
                                           ),
                                           ElevatedButton(
                                             style: ElevatedButton.styleFrom(minimumSize: const Size(140, 46)),
-                                            onPressed: () => context.push('/worker/jobs/${job.id}/propose', extra: job),
+                                            onPressed: () => pushOnce(context, '/worker/jobs/${job.id}/propose', extra: job),
                                             child: Text(l10n.t('send_your_price')),
                                           ),
                                         ],

@@ -20,6 +20,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   bool _offline = false;
+  bool _navigating = false;
   String? _error;
 
   @override
@@ -169,8 +170,14 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
                                           )
                                         : const Icon(Icons.chevron_right),
                                     onTap: () async {
-                                      await context.push('/chat/${conv['id']}', extra: title);
-                                      if (mounted) _load();
+                                      if (_navigating) return;
+                                      _navigating = true;
+                                      try {
+                                        await context.push('/chat/${conv['id']}', extra: title);
+                                        if (mounted) await _load();
+                                      } finally {
+                                        _navigating = false;
+                                      }
                                     },
                                   ),
                                 );

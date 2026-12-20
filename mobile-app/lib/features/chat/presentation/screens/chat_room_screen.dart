@@ -11,11 +11,11 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/utils/navigation_utils.dart';
 import '../../../../core/network/providers.dart';
 import '../../../../core/widgets/image_upload_field.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../authentication/presentation/auth_controller.dart';
-import '../../../storage/data/upload_service.dart';
 import '../../data/chat_local_store.dart';
 import '../../data/chat_sync_service.dart';
 import '../widgets/voice_message_widgets.dart';
@@ -46,6 +46,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   bool _loadingOlder = false;
   bool _hasMoreOlder = true;
   bool _uploadingAttachment = false;
+  // Live 0..1 progress of the in-flight attachment upload (one at a time in chat).
+  double? _attachmentProgress;
   bool _sendingText = false;
   bool _hasText = false;
   String? _error;
@@ -262,6 +264,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
             conversationId: widget.conversationId,
             body: text,
             messageType: 'TEXT',
+            onOptimistic: (messages) {
+              if (mounted) {
+                setState(() => _messages = messages);
+                _scrollToBottom();
+              }
+            },
           );
       if (mounted) {
         setState(() => _messages = result.messages);
@@ -281,9 +289,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     if (userId == null) return;
     final file = await pickImageFile(context);
     if (file == null || !mounted) return;
-    setState(() => _uploadingAttachment = true);
+    setState(() {
+      _uploadingAttachment = true;
+      _attachmentProgress = null;
+    });
     try {
-      final compressed = await compressImage(file);
+      final compressed = await compressImage(file, minSide: 1280);
       final text = _msgCtrl.text.trim();
       _msgCtrl.clear();
       final result = await ref.read(chatSyncServiceProvider).sendOrQueueMessage(
@@ -292,6 +303,17 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
             body: text.isEmpty ? 'Photo' : text,
             messageType: 'IMAGE',
             localFilePath: compressed.path,
+            // Show the photo bubble instantly, then paint live upload progress
+            // over it while the bytes go to R2.
+            onOptimistic: (messages) {
+              if (mounted) {
+                setState(() => _messages = messages);
+                _scrollToBottom();
+              }
+            },
+            onProgress: (p) {
+              if (mounted) setState(() => _attachmentProgress = p);
+            },
           );
       if (mounted) {
         setState(() => _messages = result.messages);
@@ -302,7 +324,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err.toString())));
       }
     } finally {
-      if (mounted) setState(() => _uploadingAttachment = false);
+      if (mounted) {
+        setState(() {
+          _uploadingAttachment = false;
+          _attachmentProgress = null;
+        });
+      }
     }
   }
 
@@ -468,6 +495,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
             audioMimeType: 'audio/mp4',
             audioDurationSec: duration > 0 ? duration : 1,
             localFilePath: path,
+            onOptimistic: (messages) {
+              if (mounted) {
+                setState(() => _messages = messages);
+                _scrollToBottom();
+              }
+            },
           );
       if (mounted) {
         setState(() => _messages = result.messages);
@@ -495,6 +528,45 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       final f = File(path);
       if (await f.exists()) await f.delete();
     } catch (_) {}
+  }
+
+  /// Renders an image still being uploaded from its local file, with an
+  /// optional loading overlay showing live upload progress.
+  Widget _buildLocalImagePreview(String path, {required bool showLoading}) {
+    final hasProgress =
+        _attachmentProgress != null && _attachmentProgress! > 0 && _attachmentProgress! < 1;
+    return SizedBox(
+      width: 220,
+      height: 180,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.file(
+            File(path),
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => Container(
+              color: AppColors.surface,
+              child: const Icon(Icons.image_outlined, color: AppColors.textSecondary),
+            ),
+          ),
+          if (showLoading)
+            Container(
+              color: Colors.black.withOpacity(0.35),
+              child: Center(
+                child: SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3,
+                    value: hasProgress ? _attachmentProgress : null,
+                    valueColor: const AlwaysStoppedAnimation(Colors.white),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   String _formatTime(String? iso) {
@@ -547,9 +619,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final myUserId = ref.watch(authControllerProvider).user?.id;
+    final isWorker = ref.watch(authControllerProvider).user?.isWorkerMode ?? false;
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? 'Messages')),
+      appBar: AppBar(
+        leading: AppBackButton(homeLocation: isWorker ? '/worker/home' : '/customer/home'),
+        title: Text(widget.title ?? 'Messages'),
+      ),
       body: Column(
         children: [
           Expanded(
@@ -625,6 +701,16 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                           url: msg['imageUrl'] as String,
                                           height: 180,
                                           width: 220,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                    ] else if (msgType == 'IMAGE' &&
+                                        ((msg['localFilePath'] as String?)?.isNotEmpty ?? false)) ...[
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: _buildLocalImagePreview(
+                                          msg['localFilePath'] as String,
+                                          showLoading: msg['localStatus'] == 'sending',
                                         ),
                                       ),
                                       const SizedBox(height: 6),

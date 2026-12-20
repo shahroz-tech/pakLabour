@@ -6,9 +6,11 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/labour_widgets.dart';
 import '../../../../shared/models/marketplace_models.dart';
+import '../../../authentication/presentation/auth_controller.dart';
 import '../../../orders/data/orders_repository.dart';
 
-final workerEarningsDataProvider = FutureProvider.autoDispose((ref) async {
+final workerEarningsDataProvider = FutureProvider((ref) async {
+  ref.watch(authControllerProvider);
   final repo = ref.watch(ordersRepositoryProvider);
   final earnings = await repo.fetchWorkerEarnings();
   final withdrawals = await repo.fetchWithdrawals();
