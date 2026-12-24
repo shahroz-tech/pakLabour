@@ -68,7 +68,7 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
     title: 'FINANCE',
     items: [
       { label: 'Payments', href: '/payments', icon: CreditCard, permission: 'payments.view' },
-      { label: 'Transactions', href: '/transactions', icon: Receipt, permission: 'payments.view' }
+      { label: 'Direct Payments (P2P)', href: '/transactions', icon: Receipt, permission: 'payments.view' }
     ]
   },
   {
@@ -102,7 +102,7 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
       { label: 'Roles & Permissions', href: '/roles', icon: ShieldCheck, permission: 'roles.view' },
       { label: 'Audit Logs', href: '/audit-logs', icon: ClipboardCheck, permission: 'audit_logs.view' },
       { label: 'System Health', href: '/system-health', icon: HeartPulse, permission: 'system_health.view' },
-      { label: 'Integrations', href: '/integrations', icon: Plug, permission: 'integrations.view' },
+      { label: 'Credentials & Integrations', href: '/integrations', icon: Plug, permission: 'integrations.view' },
       { label: 'System Settings', href: '/system-settings', icon: Settings, permission: 'settings.view' }
     ]
   }

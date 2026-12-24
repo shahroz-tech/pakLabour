@@ -156,10 +156,9 @@ class AuthRepository {
   Future<void> deleteAccount() async {
     try {
       await _dio.delete(ApiEndpoints.deleteAccount);
+      await _storage.clearTokens();
     } catch (err) {
       throw DioClient.mapError(err);
-    } finally {
-      await _storage.clearTokens();
     }
   }
 }

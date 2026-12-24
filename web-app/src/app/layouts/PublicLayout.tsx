@@ -165,11 +165,12 @@ export function PublicLayout() {
             <ul className="mt-3 space-y-2 text-sm">
               <li><Link to="/terms" className="hover:text-white">Terms &amp; Conditions</Link></li>
               <li><Link to="/privacy" className="hover:text-white">Privacy Policy</Link></li>
+              <li><Link to="/delete-account" className="hover:text-white">Delete Account</Link></li>
             </ul>
           </div>
         </div>
         <div className="border-t border-slate-700/70 px-4 py-4 text-center text-xs text-slate-400">
-          © {new Date().getFullYear()} Pak-Labour Pakistan. Shared Web, Mobile &amp; Admin Platform.
+          © {new Date().getFullYear()} Pak-Labour Pakistan. Zero-fee direct peer-to-peer marketplace.
         </div>
       </footer>
     </div>

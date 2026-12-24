@@ -72,7 +72,7 @@ export default function SystemHealthPage() {
                   <StatusBadge status={healthQuery.data.data.redis.status} />
                 </div>
                 <div className="flex items-center justify-between rounded-md border p-3">
-                  <span className="text-sm font-medium">FastAPI NLP Service</span>
+                  <span className="text-sm font-medium">Sentiment Analysis (in-process)</span>
                   <StatusBadge status={healthQuery.data.data.nlpService.status} />
                 </div>
               </CardContent>

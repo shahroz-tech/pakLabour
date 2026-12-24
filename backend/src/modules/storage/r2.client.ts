@@ -1,63 +1,81 @@
-import { S3Client } from '@aws-sdk/client-s3';
-import { env } from '../../config/env';
+import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import { getStorageConfig, StorageRuntimeConfig } from '../../config/runtimeConfig';
 import { AppError } from '../../utils/errors';
 
 let cachedClient: S3Client | null = null;
+let cachedSignature = '';
 
-/**
- * Resolves the S3-compatible endpoint for the object storage provider.
- * Prefers R2_ENDPOINT (any S3-compatible provider: Supabase, R2, B2, MinIO, ...);
- * falls back to deriving the Cloudflare R2 endpoint from R2_ACCOUNT_ID.
- */
-export function getR2Endpoint(): string {
-  if (env.R2_ENDPOINT) return env.R2_ENDPOINT.replace(/\/+$/, '');
-  if (env.R2_ACCOUNT_ID) return `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
-  return '';
+function cfgSig(c: StorageRuntimeConfig): string {
+  return `${c.endpoint}|${c.region}|${c.accessKeyId}|${c.secretAccessKey}|${c.bucketName}`;
 }
 
-/** True when every credential required to talk to the S3-compatible store is present. */
-export function isR2Configured(): boolean {
-  return Boolean(
-    env.R2_ACCESS_KEY_ID &&
-      env.R2_SECRET_ACCESS_KEY &&
-      env.R2_BUCKET_NAME &&
-      getR2Endpoint()
-  );
+export function resetR2ClientCache(): void {
+  cachedClient = null;
+  cachedSignature = '';
 }
 
-export function getR2Bucket(): string {
-  if (!env.R2_BUCKET_NAME) {
+export async function isR2Configured(): Promise<boolean> {
+  const c = await getStorageConfig();
+  return Boolean(c.accessKeyId && c.secretAccessKey && c.bucketName && c.endpoint);
+}
+
+export async function getR2Bucket(): Promise<string> {
+  const c = await getStorageConfig();
+  if (!c.bucketName) {
     throw new AppError(503, 'STORAGE_NOT_CONFIGURED', 'Object storage bucket is not configured.');
   }
-  return env.R2_BUCKET_NAME;
+  return c.bucketName;
+}
+
+export async function getR2PublicBaseUrl(): Promise<string> {
+  const c = await getStorageConfig();
+  return c.publicBaseUrl;
 }
 
 /**
- * Lazily creates a singleton S3 client for the configured object storage provider
- * (Cloudflare R2, Supabase Storage, Backblaze B2, MinIO, ...).
- * Credentials are only ever used server-side; they are never returned to clients.
+ * Lazily creates an S3 client from Admin-Panel DB config (with .env fallback).
+ * Automatically re-initializes if credentials change in the Admin Panel.
  */
-export function getR2Client(): S3Client {
-  if (!isR2Configured()) {
+export async function getR2Client(): Promise<{ client: S3Client; bucket: string; publicBaseUrl: string }> {
+  const c = await getStorageConfig();
+  if (!c.accessKeyId || !c.secretAccessKey || !c.bucketName || !c.endpoint) {
     throw new AppError(
       503,
       'STORAGE_NOT_CONFIGURED',
-      'Object storage is not configured. Set the R2_* environment variables (endpoint, keys, bucket) to enable uploads.'
+      'Object storage is not configured. Configure storage credentials in Admin Panel → Settings → Storage.'
     );
   }
-  if (!cachedClient) {
+  const sig = cfgSig(c);
+  if (!cachedClient || cachedSignature !== sig) {
     cachedClient = new S3Client({
-      // 'auto' works for R2; other providers require their real region for SigV4.
-      region: env.STORAGE_REGION || 'auto',
-      endpoint: getR2Endpoint(),
+      region: c.region || 'auto',
+      endpoint: c.endpoint,
       credentials: {
-        accessKeyId: env.R2_ACCESS_KEY_ID,
-        secretAccessKey: env.R2_SECRET_ACCESS_KEY
+        accessKeyId: c.accessKeyId,
+        secretAccessKey: c.secretAccessKey
       },
-      // Path-style addressing avoids bucket-subdomain DNS issues and is
-      // required by Supabase Storage's S3 endpoint.
       forcePathStyle: true
     });
+    cachedSignature = sig;
   }
-  return cachedClient;
+  return { client: cachedClient, bucket: c.bucketName, publicBaseUrl: c.publicBaseUrl };
+}
+
+export async function verifyStorageConnection(): Promise<{ ok: boolean; latencyMs: number; message: string }> {
+  const started = Date.now();
+  try {
+    const { client, bucket } = await getR2Client();
+    await client.send(new HeadBucketCommand({ Bucket: bucket }));
+    return {
+      ok: true,
+      latencyMs: Date.now() - started,
+      message: `Connected to bucket "${bucket}" successfully.`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      message: err instanceof Error ? err.message : 'Storage connection failed.'
+    };
+  }
 }

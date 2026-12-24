@@ -18,10 +18,12 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
     updateMany: vi.fn()
   },
-  project: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+  project: { findUnique: vi.fn(), findFirst: vi.fn(), count: vi.fn().mockResolvedValue(0), update: vi.fn() },
   projectMilestone: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-  directPayment: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+  directPayment: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
   directPaymentAuditLog: { create: vi.fn() },
+  dispute: { create: vi.fn().mockResolvedValue({ id: 'disp-1' }), updateMany: vi.fn() },
+  platformSetting: { findMany: vi.fn().mockResolvedValue([]) },
   conversation: { findUnique: vi.fn(), update: vi.fn() },
   message: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   notification: { findUnique: vi.fn(), create: vi.fn() },
@@ -204,6 +206,13 @@ describe('PakLabour Production Readiness: Direct Payments, Idempotent Chat, Voic
         }
       ]
     });
+    mockPrisma.projectMilestone.findFirst.mockResolvedValue({
+      id: 'ms-1',
+      title: 'Brickwork',
+      amountPkr: 20000,
+      status: 'APPROVED',
+      paymentStatus: 'UNPAID'
+    });
     mockPrisma.directPayment.create.mockResolvedValue({
       id: 'dp-1',
       projectId: 'ord-1',
@@ -240,6 +249,12 @@ describe('PakLabour Production Readiness: Direct Payments, Idempotent Chat, Voic
       projectId: 'ord-1',
       milestoneId: 'ms-1',
       status: 'PAYMENT_REPORTED'
+    });
+    mockPrisma.directPayment.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.directPayment.findUnique.mockResolvedValue({
+      id: 'dp-1',
+      status: 'CONFIRMED',
+      confirmationMethod: 'MANUAL_WORKER_CONFIRMATION'
     });
     mockPrisma.directPayment.update.mockResolvedValue({
       id: 'dp-1',
@@ -298,6 +313,12 @@ describe('PakLabour Production Readiness: Direct Payments, Idempotent Chat, Voic
       projectId: 'ord-1',
       milestoneId: 'ms-1',
       status: 'PAYMENT_REPORTED'
+    });
+    mockPrisma.directPayment.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.directPayment.findUnique.mockResolvedValue({
+      id: 'dp-1',
+      status: 'CONFIRMED',
+      confirmationMethod: 'MANUAL_WORKER_CONFIRMATION'
     });
     mockPrisma.directPayment.update.mockResolvedValue({
       id: 'dp-2',

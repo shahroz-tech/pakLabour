@@ -16,6 +16,7 @@ import { NotificationsPage } from '@/features/notifications/NotificationsPage';
 import { MilestoneCheckoutPage } from '@/features/payments/MilestoneCheckoutPage';
 import { ProfileSettingsPage } from '@/features/profile/ProfileSettingsPage';
 import { LandingPage } from '@/features/public/LandingPage';
+import { DeleteAccountPage } from '@/features/public/DeleteAccountPage';
 import {
   AboutPage,
   CategoriesPage,
@@ -41,6 +42,16 @@ function RequireAuth() {
   return <Outlet />;
 }
 
+function RequireRole({ role }: { role: 'CUSTOMER' | 'WORKER' }) {
+  const user = useAuthStore((s) => s.user);
+  if (!user) return <Navigate to="/login" replace />;
+  const current = user.activeRole ?? user.accountType;
+  if (current !== role) {
+    return <Navigate to={current === 'WORKER' ? '/worker/dashboard' : '/customer/dashboard'} replace />;
+  }
+  return <Outlet />;
+}
+
 export function AppRouter() {
   return (
     <Routes>
@@ -54,6 +65,7 @@ export function AppRouter() {
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/delete-account" element={<DeleteAccountPage />} />
         <Route path="/workers" element={<BrowseWorkersPage />} />
         <Route path="/workers/:id" element={<WorkerProfilePage />} />
         <Route path="/jobs" element={<BrowseJobsPage />} />
@@ -66,16 +78,20 @@ export function AppRouter() {
       {/* Authenticated Customer & Worker Portal Routes */}
       <Route element={<RequireAuth />}>
         <Route element={<PortalLayout />}>
-          <Route path="/customer/dashboard" element={<CustomerDashboardPage />} />
-          <Route path="/customer/post-job" element={<PostJobWizardPage />} />
-          <Route path="/customer/projects" element={<CustomerProjectsPage />} />
-          <Route path="/customer/jobs/:jobId/bids" element={<JobBidsComparisonPage />} />
+          <Route element={<RequireRole role="CUSTOMER" />}>
+            <Route path="/customer/dashboard" element={<CustomerDashboardPage />} />
+            <Route path="/customer/post-job" element={<PostJobWizardPage />} />
+            <Route path="/customer/projects" element={<CustomerProjectsPage />} />
+            <Route path="/customer/jobs/:jobId/bids" element={<JobBidsComparisonPage />} />
+          </Route>
 
-          <Route path="/worker/dashboard" element={<WorkerDashboardPage />} />
-          <Route path="/worker/jobs/:jobId/propose" element={<SubmitProposalPage />} />
-          <Route path="/worker/bids" element={<WorkerBidsPage />} />
-          <Route path="/worker/orders" element={<WorkerOrdersPage />} />
-          <Route path="/worker/earnings" element={<WorkerEarningsPage />} />
+          <Route element={<RequireRole role="WORKER" />}>
+            <Route path="/worker/dashboard" element={<WorkerDashboardPage />} />
+            <Route path="/worker/jobs/:jobId/propose" element={<SubmitProposalPage />} />
+            <Route path="/worker/bids" element={<WorkerBidsPage />} />
+            <Route path="/worker/orders" element={<WorkerOrdersPage />} />
+            <Route path="/worker/earnings" element={<WorkerEarningsPage />} />
+          </Route>
 
           <Route path="/orders/:orderId" element={<OrderDetailMilestonesPage />} />
           <Route path="/orders/:orderId/review" element={<SubmitReviewPage />} />

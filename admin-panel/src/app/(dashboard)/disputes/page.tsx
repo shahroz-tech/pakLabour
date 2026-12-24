@@ -101,6 +101,12 @@ export default function DisputesPage() {
         <Dialog open={Boolean(target)} onOpenChange={(o) => !o && setTarget(null)}>
           <DialogContent>
             <DialogHeader><DialogTitle>Update Dispute Case</DialogTitle></DialogHeader>
+            {target ? (
+              <div className="rounded-md border bg-muted/40 p-3 text-xs">
+                <p className="font-semibold text-muted-foreground">Dispute Summary</p>
+                <p className="mt-1 whitespace-pre-wrap">{target.summary}</p>
+              </div>
+            ) : null}
             <div className="space-y-3">
               <div className="space-y-1">
                 <Label htmlFor="disp-status">Status</Label>
@@ -121,6 +127,9 @@ export default function DisputesPage() {
                 <Label htmlFor="disp-res">Administrative Case Notes</Label>
                 <Input id="disp-res" value={resolutionSummary} onChange={(e) => setResolutionSummary(e.target.value)} />
               </div>
+              {updateMutation.isError ? (
+                <p className="text-xs text-destructive">{updateMutation.error.message}</p>
+              ) : null}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setTarget(null)}>Cancel</Button>

@@ -9,6 +9,7 @@ import { LoadingState } from '@/components/feedback/state-views';
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { accessToken, user, initialized, setInitialized } = useAuthStore();
+  const refreshAttemptedRef = React.useRef(false);
 
   React.useEffect(() => {
     let active = true;
@@ -17,6 +18,11 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         if (!initialized) setInitialized(true);
         return;
       }
+      if (refreshAttemptedRef.current) {
+        router.replace('/login');
+        return;
+      }
+      refreshAttemptedRef.current = true;
       const nextToken = await attemptTokenRefresh();
       if (!active) return;
       if (!nextToken) {

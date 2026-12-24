@@ -8,39 +8,20 @@ on:
 
 jobs:
   backend:
-    name: Backend Lint, Typecheck & Test
+    name: Backend Lint, Typecheck, Test & Build
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: pak-labour/backend
+        working-directory: backend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: pak-labour/backend/package-lock.json
+          cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
-
-  web-app:
-    name: Web App Lint, Typecheck, Test & Build
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: pak-labour/web-app
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: pak-labour/web-app/package-lock.json
-      - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
@@ -51,14 +32,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: pak-labour/admin-panel
+        working-directory: admin-panel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: pak-labour/admin-panel/package-lock.json
+          cache-dependency-path: admin-panel/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
@@ -70,16 +51,32 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: pak-labour/web-app
+        working-directory: web-app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: pak-labour/web-app/package-lock.json
+          cache-dependency-path: web-app/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  mobile-app:
+    name: Mobile App Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-pub
+      - run: flutter test

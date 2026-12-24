@@ -67,8 +67,9 @@ mobilePaymentsRouter.post(
       }
 
       const amountPkr = Number(milestone.amountPkr);
-      const platformFeePkr = Number((amountPkr * 0.05).toFixed(2));
-      const netWorkerAmountPkr = Number((amountPkr - platformFeePkr).toFixed(2));
+      // 0% platform fee: 100% goes to the worker
+      const platformFeePkr = 0;
+      const netWorkerAmountPkr = amountPkr;
 
       // Calls real gateway config check; returns 503 PROVIDER_NOT_CONFIGURED if merchant credentials are absent
       const gatewayCheckout = initiateGatewayCheckout({
@@ -310,14 +311,34 @@ mobilePaymentsRouter.post(
           );
         }
 
-        const nextBalance = Number((available - input.amountPkr).toFixed(2));
-        await tx.workerWallet.update({
-          where: { id: wallet.id },
-          data: {
-            availableBalancePkr: nextBalance,
-            withdrawnAmountPkr: { increment: input.amountPkr }
+        // Atomic conditional debit prevents concurrent double-spend withdrawals
+        let nextBalance = Number((available - input.amountPkr).toFixed(2));
+        if (tx.workerWallet.updateMany) {
+          const debited = await tx.workerWallet.updateMany({
+            where: { id: wallet.id, availableBalancePkr: { gte: input.amountPkr } },
+            data: {
+              availableBalancePkr: { decrement: input.amountPkr },
+              withdrawnAmountPkr: { increment: input.amountPkr }
+            }
+          });
+          if (debited.count === 0) {
+            throw new ValidationError(
+              `Requested amount (PKR ${input.amountPkr}) exceeds available balance.`
+            );
           }
-        });
+          const updatedWallet = await tx.workerWallet.findUnique({ where: { id: wallet.id } });
+          if (updatedWallet) {
+            nextBalance = Number(updatedWallet.availableBalancePkr);
+          }
+        } else {
+          await tx.workerWallet.update({
+            where: { id: wallet.id },
+            data: {
+              availableBalancePkr: nextBalance,
+              withdrawnAmountPkr: { increment: input.amountPkr }
+            }
+          });
+        }
 
         const reqRecord = await tx.withdrawalRequest.create({
           data: {

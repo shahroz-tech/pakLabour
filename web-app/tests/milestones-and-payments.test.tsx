@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRouter } from '@/app/router/AppRouter';
-import { directPaymentsService, marketplaceService, ordersService, paymentsService } from '@/services/apiServices';
+import { directPaymentsService, marketplaceService, ordersService } from '@/services/apiServices';
 import { useAuthStore } from '@/stores/authStore';
 
 vi.mock('@/services/apiServices', () => ({
@@ -161,7 +161,7 @@ describe('Pak-Labour Milestones, Bids & Payments Workflows', () => {
     });
   });
 
-  it('displays honest error banner if Easypaisa/JazzCash gateway is unconfigured (503)', async () => {
+  it('displays Direct Zero-Fee Payment notice on legacy checkout route', async () => {
     useAuthStore.getState().setSession({
       accessToken: 't',
       refreshToken: 'r',
@@ -175,20 +175,14 @@ describe('Pak-Labour Milestones, Bids & Payments Workflows', () => {
         city: 'Lahore'
       }
     });
-    vi.mocked(paymentsService.initiateMilestonePayment).mockRejectedValue(
-      new Error('JazzCash merchant credentials are not configured.')
-    );
 
-    const user = userEvent.setup();
     renderAt('/payments/milestone/ms-1');
 
-    await user.click(screen.getByText('JazzCash'));
-    await user.click(screen.getByRole('button', { name: /Pay with JAZZCASH/i }));
-
-    expect(await screen.findByText(/JazzCash merchant credentials are not configured/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Direct Zero-Fee Payments/i)).toBeInTheDocument();
+    expect(screen.getByText(/0% platform fees/i)).toBeInTheDocument();
   });
 
-  it('renders WorkerEarningsPage wallet totals and opens Withdraw Money dialog', async () => {
+  it('renders WorkerEarningsPage as 0% fee Direct P2P payment history', async () => {
     useAuthStore.getState().setSession({
       accessToken: 't',
       refreshToken: 'r',
@@ -202,26 +196,23 @@ describe('Pak-Labour Milestones, Bids & Payments Workflows', () => {
         city: 'Lahore'
       }
     });
-    vi.mocked(paymentsService.getWorkerEarnings).mockResolvedValue({
-      wallet: {
-        totalEarnedPkr: 50000,
-        pendingEarningsPkr: 15000,
-        availableBalancePkr: 28500,
-        withdrawnAmountPkr: 21500,
-        platformCommissionTotalPkr: 2500
-      },
-      ledger: [
-        { id: 'l1', type: 'MILESTONE_RELEASE', amountPkr: 28500, description: 'Brickwork approved', createdAt: new Date().toISOString() }
-      ]
-    });
-    vi.mocked(paymentsService.getWithdrawals).mockResolvedValue([]);
 
-    const user = userEvent.setup();
+    const { apiClient } = await import('@/lib/api');
+    vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+      data: {
+        data: {
+          platformFeePercent: 0,
+          mode: 'DIRECT_P2P',
+          summary: { totalConfirmedPkr: 28500, awaitingConfirmationPkr: 0, disputedPkr: 0 },
+          payments: []
+        }
+      }
+    });
+
     renderAt('/worker/earnings');
 
     expect((await screen.findAllByText('PKR 28,500')).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: 'Withdraw Money' }));
-    expect(await screen.findByText(/Mobile Wallet Number/i)).toBeInTheDocument();
+    expect(screen.getByText(/0% platform fee/i)).toBeInTheDocument();
   });
 
   it('allows customer to open direct JazzCash/Easypaisa modal and report Payment Sent', async () => {

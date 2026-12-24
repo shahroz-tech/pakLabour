@@ -1,31 +1,24 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/prisma';
+import { getConfigBoolean } from '../../config/runtimeConfig';
 import { requireMobileAuth } from '../../middleware/mobileAuth';
 import { validate } from '../../middleware/validate';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { sendSuccess } from '../../utils/response';
+import { normalizeAccountNumber, pakMobileRegex, safeHttpUrlSchema } from '../../utils/url';
 import { createNotification } from '../notifications/notification.service';
 import { recomputeWorkerRecommendationScore } from '../ranking/ranking.service';
 
-/** Payment methods a worker can receive money with, peer-to-peer. */
+/** Payment methods a worker can receive money with, peer-to-peer (0% fee). */
 const directMethodEnum = z.enum(['JAZZCASH', 'EASYPAISA', 'RAAST', 'BANK_TRANSFER', 'CASH']);
-const pakMobileRegex = /^(\+92|0)3\d{9}$/;
-
-function normalizeAccountNumber(method: string, raw: string): string {
-  const cleaned = raw.trim().replace(/[\s-]/g, '');
-  if ((method === 'JAZZCASH' || method === 'EASYPAISA') && cleaned.startsWith('+923') && cleaned.length === 13) {
-    return `0${cleaned.slice(3)}`;
-  }
-  return cleaned;
-}
 
 const paymentMethodBaseSchema = z.object({
   method: directMethodEnum,
   accountTitle: z.string().trim().min(2).max(120),
   accountNumber: z.string().trim().min(3).max(60),
   bankName: z.string().trim().max(120).optional().nullable(),
-  qrImageUrl: z.string().url().optional().nullable(),
+  qrImageUrl: safeHttpUrlSchema.optional().nullable(),
   ownershipConfirmed: z.boolean().default(false),
   isDefault: z.boolean().default(false)
 });
@@ -64,7 +57,7 @@ const updatePaymentMethodSchema = z
     accountTitle: z.string().trim().min(2).max(120).optional(),
     accountNumber: z.string().trim().min(3).max(60).optional(),
     bankName: z.string().trim().max(120).optional().nullable(),
-    qrImageUrl: z.string().url().optional().nullable(),
+    qrImageUrl: safeHttpUrlSchema.optional().nullable(),
     ownershipConfirmed: z.boolean().optional(),
     isDefault: z.boolean().optional()
   })
@@ -72,8 +65,11 @@ const updatePaymentMethodSchema = z
 
 const reportPaymentSchema = z.object({
   milestoneId: z.string().min(1).optional(),
+  paymentMethodId: z.string().min(1).optional(),
   method: directMethodEnum,
   transactionRef: z.string().trim().max(100).optional(),
+  proofFileId: z.string().min(1).optional(),
+  proofImageUrl: safeHttpUrlSchema.optional(),
   note: z.string().trim().max(500).optional(),
   idempotencyKey: z.string().min(8).max(120)
 });
@@ -92,7 +88,6 @@ function requireWorker(me: MobileUser): string {
   return me.workerProfileId;
 }
 
-/** Loads an order and asserts the requester is the customer or the worker on it. */
 async function loadOrderForParty(orderId: string, me: MobileUser) {
   const order = await prisma.project.findUnique({
     where: { id: orderId },
@@ -103,14 +98,14 @@ async function loadOrderForParty(orderId: string, me: MobileUser) {
     }
   });
   if (!order) throw new NotFoundError('Order not found');
-  const isCustomer = me.customerProfileId !== undefined && order.customerId === me.customerProfileId;
-  const isWorker = me.workerProfileId !== undefined && order.workerId === me.workerProfileId;
+  const isCustomer = Boolean(me.customerProfileId && order.customerId === me.customerProfileId);
+  const isWorker = Boolean(me.workerProfileId && order.workerId === me.workerProfileId);
   if (!isCustomer && !isWorker) throw new ForbiddenError('Not authorized to access this order');
   return { order, isCustomer, isWorker };
 }
 
 // ---------------------------------------------------------------------------
-// Worker payment methods
+// Worker payment methods (0% fee peer-to-peer accounts + optional QR code)
 // ---------------------------------------------------------------------------
 
 mobileDirectPaymentsRouter.get('/worker/payment-methods', async (req, res, next) => {
@@ -183,6 +178,17 @@ mobileDirectPaymentsRouter.patch(
       if (!existing) throw new NotFoundError('Payment method not found');
 
       const input = req.body as z.infer<typeof updatePaymentMethodSchema>;
+      if (input.ownershipConfirmed === false) {
+        throw new ConflictError('Ownership confirmation cannot be removed from an active account.');
+      }
+      if (
+        existing.method === 'BANK_TRANSFER' &&
+        input.bankName !== undefined &&
+        (!input.bankName || input.bankName.trim().length < 2)
+      ) {
+        throw new ConflictError('Bank name is required for bank transfers.');
+      }
+
       const nextNumber = input.accountNumber
         ? normalizeAccountNumber(existing.method, input.accountNumber)
         : existing.accountNumber;
@@ -209,11 +215,8 @@ mobileDirectPaymentsRouter.patch(
             ...(input.accountNumber !== undefined ? { accountNumber: nextNumber } : {}),
             ...(input.bankName !== undefined ? { bankName: input.bankName } : {}),
             ...(input.qrImageUrl !== undefined ? { qrImageUrl: input.qrImageUrl } : {}),
-            ...(input.ownershipConfirmed !== undefined
-              ? {
-                  ownershipConfirmed: input.ownershipConfirmed,
-                  ownershipConfirmedAt: input.ownershipConfirmed ? new Date() : null
-                }
+            ...(input.ownershipConfirmed === true
+              ? { ownershipConfirmed: true, ownershipConfirmedAt: new Date() }
               : {}),
             ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {})
           }
@@ -234,7 +237,10 @@ mobileDirectPaymentsRouter.delete('/worker/payment-methods/:id', async (req, res
       where: { id: String(req.params.id), workerId }
     });
     if (!existing) throw new NotFoundError('Payment method not found');
-    await prisma.workerPaymentMethod.update({ where: { id: existing.id }, data: { isActive: false, isDefault: false } });
+    await prisma.workerPaymentMethod.update({
+      where: { id: existing.id },
+      data: { isActive: false, isDefault: false }
+    });
     sendSuccess(res, { deleted: true });
   } catch (err) {
     next(err);
@@ -242,8 +248,55 @@ mobileDirectPaymentsRouter.delete('/worker/payment-methods/:id', async (req, res
 });
 
 /**
- * Returns the worker's payment methods for an accepted order. Only the order's
- * customer (who must pay) may see the worker's receiving details.
+ * Worker's zero-fee Direct P2P payment summary & history (replaces legacy wallet/fee screen).
+ */
+mobileDirectPaymentsRouter.get('/worker/payment-history', async (req, res, next) => {
+  try {
+    const workerId = requireWorker(req.mobileUser!);
+    const payments = await prisma.directPayment.findMany({
+      where: { project: { workerId } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        project: {
+          select: {
+            id: true,
+            orderRef: true,
+            job: { select: { title: true } },
+            customer: { select: { user: { select: { fullName: true } } } }
+          }
+        },
+        milestone: { select: { id: true, title: true, sequenceNumber: true } }
+      }
+    });
+
+    let totalConfirmedPkr = 0;
+    let awaitingConfirmationPkr = 0;
+    let disputedPkr = 0;
+    for (const p of payments) {
+      const amt = Number(p.amountPkr);
+      if (p.status === 'CONFIRMED') totalConfirmedPkr += amt;
+      else if (p.status === 'PAYMENT_REPORTED') awaitingConfirmationPkr += amt;
+      else if (p.status === 'DISPUTED') disputedPkr += amt;
+    }
+
+    sendSuccess(res, {
+      platformFeePercent: 0,
+      mode: 'DIRECT_P2P',
+      summary: {
+        totalConfirmedPkr,
+        awaitingConfirmationPkr,
+        disputedPkr
+      },
+      payments
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Returns worker's receiving accounts + QR codes for an accepted, non-cancelled order.
  */
 mobileDirectPaymentsRouter.get('/orders/:orderId/payment-methods', async (req, res, next) => {
   try {
@@ -251,12 +304,16 @@ mobileDirectPaymentsRouter.get('/orders/:orderId/payment-methods', async (req, r
     if (!isCustomer) {
       throw new ForbiddenError('Only the order customer can view the worker payment details');
     }
+    if (order.status === 'CANCELLED') {
+      throw new ConflictError('Payment details are no longer available for a cancelled order.');
+    }
     const methods = await prisma.workerPaymentMethod.findMany({
       where: { workerId: order.workerId, isActive: true },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }]
     });
     sendSuccess(res, {
       workerName: order.worker.user.fullName,
+      platformFeePercent: 0,
       methods
     });
   } catch (err) {
@@ -265,7 +322,7 @@ mobileDirectPaymentsRouter.get('/orders/:orderId/payment-methods', async (req, r
 });
 
 // ---------------------------------------------------------------------------
-// Direct payment report / confirm / dispute / cancel (no escrow, no wallet)
+// Direct payment report / confirm / dispute / cancel (0% fee, transactional)
 // ---------------------------------------------------------------------------
 
 mobileDirectPaymentsRouter.get('/orders/:orderId/payments', async (req, res, next) => {
@@ -275,6 +332,9 @@ mobileDirectPaymentsRouter.get('/orders/:orderId/payments', async (req, res, nex
       where: { projectId: order.id },
       orderBy: { createdAt: 'desc' },
       include: {
+        paymentMethod: {
+          select: { id: true, method: true, accountTitle: true, accountNumber: true, bankName: true }
+        },
         auditLogs: { orderBy: { createdAt: 'asc' } }
       }
     });
@@ -284,11 +344,6 @@ mobileDirectPaymentsRouter.get('/orders/:orderId/payments', async (req, res, nex
   }
 });
 
-/**
- * Customer taps "Payment Sent" after sending money directly to the worker.
- * Security: Amount is ALWAYS fetched from the database milestone/order, never
- * trusted from client request input.
- */
 mobileDirectPaymentsRouter.post(
   '/orders/:orderId/payments/report',
   validate({ body: reportPaymentSchema }),
@@ -297,43 +352,67 @@ mobileDirectPaymentsRouter.post(
       const me = req.mobileUser!;
       const { order, isCustomer } = await loadOrderForParty(String(req.params.orderId), me);
       if (!isCustomer) throw new ForbiddenError('Only the order customer can report a payment');
+      if (order.status === 'CANCELLED') {
+        throw new ConflictError('Cannot report payment on a cancelled order.');
+      }
 
       const input = req.body as z.infer<typeof reportPaymentSchema>;
 
-      const existing = await prisma.directPayment.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      const existing = await prisma.directPayment.findUnique({
+        where: { idempotencyKey: input.idempotencyKey }
+      });
       if (existing) {
         sendSuccess(res, existing);
         return;
       }
 
-      let milestone = null;
-      if (input.milestoneId) {
-        milestone = order.milestones.find((m) => m.id === input.milestoneId) ?? null;
-        if (!milestone) throw new NotFoundError('Milestone not found on this order');
-        if (!['APPROVED', 'PAYMENT_RELEASED'].includes(milestone.status)) {
-          throw new ConflictError('Approve the submitted milestone work before reporting payment.');
-        }
-        if (milestone.paymentStatus === 'CONFIRMED') {
-          throw new ConflictError('This milestone payment is already confirmed');
-        }
-        if (milestone.paymentStatus === 'PAYMENT_REPORTED') {
-          throw new ConflictError('A payment for this milestone has already been reported and awaits confirmation');
-        }
+      const requireProof = await getConfigBoolean('payments.require_receipt_proof', false);
+      if (requireProof && !input.proofImageUrl && !input.proofFileId) {
+        throw new ConflictError('Please attach a receipt screenshot before marking this payment as sent.');
       }
 
-      // Authoritative amount fetched from PostgreSQL — client amount is never trusted.
-      const authoritativeAmountPkr = milestone
-        ? Number(milestone.amountPkr)
-        : Number(order.agreedAmountPkr);
+      if (input.paymentMethodId) {
+        const pm = await prisma.workerPaymentMethod.findFirst({
+          where: { id: input.paymentMethodId, workerId: order.workerId }
+        });
+        if (!pm) throw new NotFoundError('Selected worker payment account not found.');
+      }
 
-      const payment = await prisma.$transaction(async (tx) => {
+      const { payment, milestoneTitle, authoritativeAmountPkr } = await prisma.$transaction(async (tx) => {
+        let milestone = null;
+        if (input.milestoneId) {
+          milestone = await tx.projectMilestone.findFirst({
+            where: { id: input.milestoneId, projectId: order.id }
+          });
+          if (!milestone) throw new NotFoundError('Milestone not found on this order');
+          if (!['APPROVED', 'PAYMENT_RELEASED'].includes(milestone.status)) {
+            throw new ConflictError('Approve the submitted milestone work before reporting payment.');
+          }
+          if (milestone.paymentStatus === 'CONFIRMED') {
+            throw new ConflictError('This milestone payment is already confirmed');
+          }
+          if (milestone.paymentStatus === 'PAYMENT_REPORTED') {
+            throw new ConflictError('A payment for this milestone has already been reported and awaits confirmation');
+          }
+        } else {
+          const freshOrder = await tx.project.findUnique({ where: { id: order.id } });
+          if (freshOrder?.paymentStatus === 'CONFIRMED') {
+            throw new ConflictError('Order payment is already confirmed');
+          }
+        }
+
+        const amountPkr = milestone ? Number(milestone.amountPkr) : Number(order.agreedAmountPkr);
+
         const created = await tx.directPayment.create({
           data: {
             projectId: order.id,
             milestoneId: milestone?.id ?? null,
-            amountPkr: authoritativeAmountPkr,
+            paymentMethodId: input.paymentMethodId ?? null,
+            amountPkr,
             method: input.method,
             transactionRef: input.transactionRef ?? null,
+            proofFileId: input.proofFileId ?? null,
+            proofImageUrl: input.proofImageUrl ?? null,
             note: input.note ?? null,
             status: 'PAYMENT_REPORTED',
             reportedById: me.userId,
@@ -351,8 +430,10 @@ mobileDirectPaymentsRouter.post(
             note: input.note ?? null,
             metadata: {
               method: input.method,
-              amountPkr: authoritativeAmountPkr,
-              transactionRef: input.transactionRef ?? null
+              paymentMethodId: input.paymentMethodId ?? null,
+              amountPkr,
+              transactionRef: input.transactionRef ?? null,
+              hasProof: Boolean(input.proofImageUrl || input.proofFileId)
             }
           }
         });
@@ -368,14 +449,18 @@ mobileDirectPaymentsRouter.post(
           data: { paymentStatus: 'PAYMENT_REPORTED' }
         });
 
-        return created;
+        return {
+          payment: created,
+          milestoneTitle: milestone?.title ?? order.orderRef ?? order.jobId,
+          authoritativeAmountPkr: amountPkr
+        };
       });
 
       await createNotification({
         userId: order.worker.userId,
         type: 'PAYMENT_REPORTED',
-        title: 'Your payment has been reported',
-        body: `The customer marked "${milestone?.title ?? order.orderRef ?? order.jobId}" (Rs ${authoritativeAmountPkr.toLocaleString()}) as paid via ${input.method}. Check your wallet before confirming.`,
+        title: 'Payment reported — please verify',
+        body: `Customer marked "${milestoneTitle}" (Rs ${authoritativeAmountPkr.toLocaleString()}) as paid via ${input.method}. Check your real account before confirming.`,
         metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, paymentId: payment.id },
         dedupeKey: `payment-reported:${payment.id}`
       });
@@ -387,27 +472,23 @@ mobileDirectPaymentsRouter.post(
   }
 );
 
-/**
- * Worker confirms they actually received the money in their own wallet/cash.
- * Marks payment as manually confirmed and unlocks the next milestone if applicable.
- */
 mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/confirm', async (req, res, next) => {
   try {
     const me = req.mobileUser!;
     const { order, isWorker } = await loadOrderForParty(String(req.params.orderId), me);
     if (!isWorker) throw new ForbiddenError('Only the assigned worker can confirm receipt');
 
-    const payment = await prisma.directPayment.findFirst({
-      where: { id: String(req.params.paymentId), projectId: order.id }
-    });
-    if (!payment) throw new NotFoundError('Payment not found');
-    if (payment.status === 'CONFIRMED') throw new ConflictError('Payment is already confirmed');
-    if (payment.status === 'CANCELLED') throw new ConflictError('A cancelled payment cannot be confirmed');
-
     const confirmedAt = new Date();
     const result = await prisma.$transaction(async (tx) => {
-      const confirmed = await tx.directPayment.update({
-        where: { id: payment.id },
+      const payment = await tx.directPayment.findFirst({
+        where: { id: String(req.params.paymentId), projectId: order.id }
+      });
+      if (!payment) throw new NotFoundError('Payment not found');
+      if (payment.status === 'CONFIRMED') throw new ConflictError('Payment is already confirmed');
+      if (payment.status === 'CANCELLED') throw new ConflictError('A cancelled payment cannot be confirmed');
+
+      const guard = await tx.directPayment.updateMany({
+        where: { id: payment.id, status: { in: ['PAYMENT_REPORTED', 'DISPUTED'] } },
         data: {
           status: 'CONFIRMED',
           confirmationMethod: 'MANUAL_WORKER_CONFIRMATION',
@@ -415,6 +496,15 @@ mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/confirm', 
           confirmedAt
         }
       });
+      if (guard.count === 0) {
+        throw new ConflictError('Payment status changed concurrently. Please refresh.');
+      }
+
+      const confirmed = await tx.directPayment.findUnique({ where: { id: payment.id } }) ??
+        (await tx.directPayment.update({
+          where: { id: payment.id },
+          data: { status: 'CONFIRMED', confirmationMethod: 'MANUAL_WORKER_CONFIRMATION', confirmedById: me.userId, confirmedAt }
+        }));
 
       await tx.directPaymentAuditLog.create({
         data: {
@@ -433,8 +523,6 @@ mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/confirm', 
           data: { paymentStatus: 'CONFIRMED', releasedAt: confirmedAt }
         });
 
-        // Unlock the next sequential milestone only when this milestone is both
-        // work-approved and payment-confirmed.
         if (['APPROVED', 'PAYMENT_RELEASED'].includes(currentMs.status)) {
           await tx.projectMilestone.updateMany({
             where: {
@@ -447,7 +535,6 @@ mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/confirm', 
         }
       }
 
-      // Recompute the order-level payment status from its milestones.
       const milestones = await tx.projectMilestone.findMany({ where: { projectId: order.id } });
       const allConfirmed =
         milestones.length > 0 &&
@@ -488,18 +575,17 @@ mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/confirm', 
     await createNotification({
       userId: order.customer.userId,
       type: 'PAYMENT_CONFIRMED',
-      title: 'Your milestone payment has been confirmed',
-      body: `The worker manually confirmed receiving your payment for ${order.orderRef ?? order.jobId}.`,
-      metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, paymentId: payment.id },
-      dedupeKey: `payment-confirmed:${payment.id}`
+      title: 'Payment confirmed by worker',
+      body: `The worker confirmed receiving your payment for ${order.orderRef ?? order.jobId}.`,
+      metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, paymentId: result.confirmed.id },
+      dedupeKey: `payment-confirmed:${result.confirmed.id}`
     });
 
-    // Refresh the worker's ranking score once the order is completed.
     if (result.completed) {
       try {
         await recomputeWorkerRecommendationScore(order.workerId);
       } catch {
-        // Ranking refresh is best-effort and must not fail the confirmation.
+        // Best-effort ranking update
       }
     }
 
@@ -509,7 +595,6 @@ mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/confirm', 
   }
 });
 
-/** Either party can flag a reported payment as disputed (e.g. worker reports payment not received). */
 mobileDirectPaymentsRouter.post(
   '/orders/:orderId/payments/:paymentId/dispute',
   validate({ body: disputePaymentSchema.optional() }),
@@ -517,26 +602,47 @@ mobileDirectPaymentsRouter.post(
     try {
       const me = req.mobileUser!;
       const { order, isWorker } = await loadOrderForParty(String(req.params.orderId), me);
-      const payment = await prisma.directPayment.findFirst({
-        where: { id: String(req.params.paymentId), projectId: order.id }
-      });
-      if (!payment) throw new NotFoundError('Payment not found');
-      if (payment.status === 'CONFIRMED') throw new ConflictError('A confirmed payment cannot be disputed');
-      if (payment.status === 'CANCELLED') throw new ConflictError('A cancelled payment cannot be disputed');
-
       const body = (req.body ?? {}) as z.infer<typeof disputePaymentSchema>;
-      const reason = body.reason ?? (isWorker ? 'Worker reported payment not received' : 'Customer raised a payment dispute');
+      const reason =
+        body.reason ??
+        (isWorker ? 'Worker reported payment not received' : 'Customer raised a payment dispute');
 
       const updated = await prisma.$transaction(async (tx) => {
+        const payment = await tx.directPayment.findFirst({
+          where: { id: String(req.params.paymentId), projectId: order.id }
+        });
+        if (!payment) throw new NotFoundError('Payment not found');
+        if (payment.status === 'CONFIRMED') throw new ConflictError('A confirmed payment cannot be disputed');
+        if (payment.status === 'CANCELLED') throw new ConflictError('A cancelled payment cannot be disputed');
+
+        // Auto-create a linked Admin Dispute for review
+        const dispute = payment.disputeId
+          ? { id: payment.disputeId }
+          : tx.dispute?.create
+            ? await tx.dispute.create({
+                data: {
+                  projectId: order.id,
+                  milestoneId: payment.milestoneId ?? null,
+                  openedById: me.userId,
+                  type: 'PAYMENT',
+                  summary: `Direct Payment Dispute (${payment.method} Rs ${Number(payment.amountPkr).toLocaleString()}): ${reason}`,
+                  status: 'OPEN'
+                },
+                select: { id: true }
+              })
+            : { id: null };
+
         const result = await tx.directPayment.update({
           where: { id: payment.id },
           data: {
             status: 'DISPUTED',
+            disputeId: dispute.id,
             disputeReason: reason,
             disputedById: me.userId,
             disputedAt: new Date()
           }
         });
+
         await tx.directPaymentAuditLog.create({
           data: {
             paymentId: payment.id,
@@ -544,9 +650,11 @@ mobileDirectPaymentsRouter.post(
             actorRole: isWorker ? 'WORKER' : 'CUSTOMER',
             fromStatus: payment.status,
             toStatus: 'DISPUTED',
-            note: reason
+            note: reason,
+            metadata: { disputeId: dispute.id }
           }
         });
+
         if (payment.milestoneId) {
           await tx.projectMilestone.update({
             where: { id: payment.milestoneId },
@@ -563,10 +671,10 @@ mobileDirectPaymentsRouter.post(
         type: 'PAYMENT_DISPUTED',
         title: 'Payment issue reported',
         body: isWorker
-          ? `The worker reported that the payment for ${order.orderRef ?? order.jobId} was not received.`
-          : `A payment dispute was opened for ${order.orderRef ?? order.jobId}.`,
-        metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, paymentId: payment.id },
-        dedupeKey: `payment-disputed:${payment.id}:${updated.disputedAt?.getTime() ?? Date.now()}`
+          ? `The worker reported that the payment for ${order.orderRef ?? order.jobId} was not received. Support will review it.`
+          : `A payment dispute was opened for ${order.orderRef ?? order.jobId}. Support will review it.`,
+        metadata: { deepLink: `/orders/${order.id}`, orderId: order.id, paymentId: updated.id },
+        dedupeKey: `payment-disputed:${updated.id}:${updated.disputedAt?.getTime() ?? Date.now()}`
       });
 
       sendSuccess(res, updated);
@@ -576,30 +684,34 @@ mobileDirectPaymentsRouter.post(
   }
 );
 
-/** Customer can cancel an unconfirmed PAYMENT_REPORTED report (e.g. wrong provider/ref). */
 mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/cancel', async (req, res, next) => {
   try {
     const me = req.mobileUser!;
     const { order, isCustomer } = await loadOrderForParty(String(req.params.orderId), me);
     if (!isCustomer) throw new ForbiddenError('Only the order customer can cancel a reported payment');
 
-    const payment = await prisma.directPayment.findFirst({
-      where: { id: String(req.params.paymentId), projectId: order.id }
-    });
-    if (!payment) throw new NotFoundError('Payment not found');
-    if (payment.status !== 'PAYMENT_REPORTED') {
-      throw new ConflictError('Only pending reported payments can be cancelled');
-    }
-
     const cancelled = await prisma.$transaction(async (tx) => {
-      const result = await tx.directPayment.update({
-        where: { id: payment.id },
+      const payment = await tx.directPayment.findFirst({
+        where: { id: String(req.params.paymentId), projectId: order.id }
+      });
+      if (!payment) throw new NotFoundError('Payment not found');
+      if (payment.status !== 'PAYMENT_REPORTED') {
+        throw new ConflictError('Only pending reported payments can be cancelled');
+      }
+
+      const guard = await tx.directPayment.updateMany({
+        where: { id: payment.id, status: 'PAYMENT_REPORTED' },
         data: {
           status: 'CANCELLED',
           cancelledById: me.userId,
           cancelledAt: new Date()
         }
       });
+      if (guard.count === 0) {
+        throw new ConflictError('Payment status changed concurrently. Please refresh.');
+      }
+
+      const result = await tx.directPayment.findUniqueOrThrow({ where: { id: payment.id } });
       await tx.directPaymentAuditLog.create({
         data: {
           paymentId: payment.id,
@@ -610,6 +722,7 @@ mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/cancel', a
           note: 'Cancelled by customer before worker confirmation'
         }
       });
+
       if (payment.milestoneId) {
         await tx.projectMilestone.update({
           where: { id: payment.milestoneId },
@@ -618,10 +731,19 @@ mobileDirectPaymentsRouter.post('/orders/:orderId/payments/:paymentId/cancel', a
       }
       const milestones = await tx.projectMilestone.findMany({ where: { projectId: order.id } });
       const anyReported = milestones.some((m) => m.paymentStatus === 'PAYMENT_REPORTED');
+      const anyDisputed = milestones.some((m) => m.paymentStatus === 'DISPUTED');
       const allConfirmed = milestones.length > 0 && milestones.every((m) => m.paymentStatus === 'CONFIRMED');
       await tx.project.update({
         where: { id: order.id },
-        data: { paymentStatus: allConfirmed ? 'CONFIRMED' : anyReported ? 'PAYMENT_REPORTED' : 'UNPAID' }
+        data: {
+          paymentStatus: allConfirmed
+            ? 'CONFIRMED'
+            : anyDisputed
+              ? 'DISPUTED'
+              : anyReported
+                ? 'PAYMENT_REPORTED'
+                : 'UNPAID'
+        }
       });
       return result;
     });

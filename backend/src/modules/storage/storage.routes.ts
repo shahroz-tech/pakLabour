@@ -1,7 +1,9 @@
 import { Router, Request } from 'express';
+import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { requireMobileAuth } from '../../middleware/mobileAuth';
 import { requireAuth } from '../../middleware/auth';
+import { requirePermission } from '../../middleware/rbac';
 import { validate } from '../../middleware/validate';
 import { ForbiddenError, NotFoundError } from '../../utils/errors';
 import { sendSuccess } from '../../utils/response';
@@ -28,6 +30,9 @@ import {
 import type { StorageCategory } from './storage.constants';
 
 function baseUrlOf(req: Request): string {
+  if (env.PUBLIC_API_BASE_URL) {
+    return env.PUBLIC_API_BASE_URL.replace(/\/+$/, '');
+  }
   return `${req.protocol}://${req.get('host')}`;
 }
 
@@ -49,6 +54,7 @@ function buildStorageRouter(resolveRequester: (req: Request) => Requester, optio
       const requester = resolveRequester(req);
       const intent = await createUploadIntent({
         ownerId: requester.userId,
+        requester,
         category: input.category as StorageCategory,
         filename: input.filename,
         contentType: input.contentType,
@@ -238,7 +244,7 @@ adminStorageRouter.use(
 );
 
 // Admin-only maintenance: purge abandoned PENDING uploads.
-adminStorageRouter.post('/storage/cleanup', async (_req, res, next) => {
+adminStorageRouter.post('/storage/cleanup', requirePermission('settings.manage'), async (_req, res, next) => {
   try {
     const result = await cleanupOrphanedUploads();
     sendSuccess(res, result);

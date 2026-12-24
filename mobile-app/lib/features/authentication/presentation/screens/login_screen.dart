@@ -82,7 +82,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   validator: (v) => AppValidators.validateRequired(v, 'your password'),
                 ),
-                const SizedBox(height: 12),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    onPressed: () => context.push('/forgot-password'),
+                    child: Text(l10n.t('forgot_password').isEmpty ? 'Forgot Password?' : 'Forgot Password?'),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 ElevatedButton(
                   onPressed: authState.isLoading ? null : _submit,
                   child: authState.isLoading

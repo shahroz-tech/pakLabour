@@ -180,7 +180,7 @@ export function LandingPage() {
             ) : (
               <Card className="md:col-span-3">
                 <CardContent className="p-6 text-center text-sm text-slate-600">
-                  Registered workers from your database appear here automatically once accounts are created.
+                  Featured skilled workers will appear here as professionals join your city.
                 </CardContent>
               </Card>
             )}
@@ -195,8 +195,8 @@ export function LandingPage() {
           {[
             { step: '1. Post a Job', desc: 'Share your construction need, city, budget in PKR, and photos.', icon: Briefcase },
             { step: '2. Compare Prices', desc: 'Workers send prices split into clear stage-by-stage milestones.', icon: MapPin },
-            { step: '3. Fund Per Stage', desc: 'Pay only for the active milestone via Easypaisa or JazzCash.', icon: Wallet },
-            { step: '4. Approve Work', desc: 'Inspect finished work with photos before worker earnings release.', icon: CheckCircle2 }
+            { step: '3. Approve Work', desc: 'Inspect finished work with photos before paying.', icon: CheckCircle2 },
+            { step: '4. Pay Directly (0% Fee)', desc: 'Pay worker via JazzCash, Easypaisa, Raast, Bank, or Cash and confirm.', icon: Wallet }
           ].map((item) => {
             const Icon = item.icon;
             return (

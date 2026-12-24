@@ -195,15 +195,26 @@ export function TermsPage() {
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-10 sm:px-6">
       <h1 className="text-3xl font-extrabold text-slate-900">Terms &amp; Conditions</h1>
       <Card>
-        <CardContent className="space-y-3 p-6 text-sm leading-relaxed text-slate-700">
+        <CardContent className="space-y-4 p-6 text-sm leading-relaxed text-slate-700">
+          <p className="text-xs font-semibold text-slate-500">Effective Date: December 2026</p>
           <p>
-            Pak-Labour operates as a marketplace connecting Customers and independent Construction Workers in Pakistan.
-            Milestone funding and platform ledger payouts are recorded strictly inside Pak-Labour&apos;s backend ledger and
-            verified through authorized payment gateway callbacks.
+            Pak-Labour operates as a free marketplace connecting Customers and independent Construction Workers in Pakistan.
+            We charge <strong>0% platform fees</strong> and do not collect, hold, or escrow customer funds.
           </p>
           <p>
-            Users must provide accurate information, respect agreed milestone scopes, and resolve disputes through the
-            platform dispute workflow rather than circumventing order records.
+            <strong>Direct Peer-to-Peer Payments:</strong> Customers pay Workers directly outside the app using
+            JazzCash, Easypaisa, Raast, Bank Transfer, or Cash. A payment is marked <em>Confirmed</em> only when the
+            assigned Worker confirms actual receipt in their real account or in hand. Opening a wallet app or scanning
+            a QR code does not automatically send or verify money.
+          </p>
+          <p>
+            <strong>Never Share Sensitive Credentials:</strong> Pak-Labour will never ask for your wallet PIN, password,
+            or OTP. Users must never send PINs or OTPs to anyone via chat or phone.
+          </p>
+          <p>
+            <strong>Safety &amp; Disputes:</strong> Users must provide accurate information and treat all parties
+            respectfully. Fraudulent accounts, fake payment receipts, harassment, or abuse may result in permanent
+            account suspension. Payment or work disputes can be escalated to Support for review.
           </p>
         </CardContent>
       </Card>
@@ -216,10 +227,33 @@ export function PrivacyPage() {
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-10 sm:px-6">
       <h1 className="text-3xl font-extrabold text-slate-900">Privacy Policy</h1>
       <Card>
-        <CardContent className="space-y-3 p-6 text-sm leading-relaxed text-slate-700">
+        <CardContent className="space-y-4 p-6 text-sm leading-relaxed text-slate-700">
+          <p className="text-xs font-semibold text-slate-500">Effective Date: December 2026</p>
           <p>
-            Private street addresses, phone numbers, and verification documents (such as CNIC masks) are never shown on
-            public search cards. Location searches display only city, neighbourhood area, and approximate distance.
+            Pak-Labour respects your privacy and collects only the data required to operate our construction labour
+            marketplace safely across Pakistan.
+          </p>
+          <p>
+            <strong>Data We Collect:</strong> Name, email address, phone number, city/neighbourhood, approximate
+            location (for nearby job and worker matching), profile photos, job photos, chat messages, voice notes,
+            worker verification documents (if submitted), optional receiving payment details/QR codes (shown only to
+            the customer of an active accepted order), optional payment receipt screenshots/TIDs, and push notification
+            device tokens.
+          </p>
+          <p>
+            <strong>How We Use Data:</strong> To connect customers and workers, send job/order/chat notifications,
+            display payment details strictly between active order parties, prevent fraud, and resolve disputes. We do
+            not sell your personal data to third parties.
+          </p>
+          <p>
+            <strong>Privacy Controls:</strong> Private street addresses, phone numbers, CNIC verification documents,
+            worker QR codes, and payment receipts are never shown on public search cards.
+          </p>
+          <p>
+            <strong>Account Deletion &amp; Data Rights:</strong> You may delete your account at any time inside the
+            mobile app under <em>Profile &amp; Settings → Delete Account</em>, or request deletion on our public{' '}
+            <a href="/delete-account" className="font-semibold text-navy underline">Account Deletion page</a>.
+            Personal identifiers, sessions, and push tokens are anonymized/removed upon deletion.
           </p>
         </CardContent>
       </Card>

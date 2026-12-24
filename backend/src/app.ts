@@ -10,7 +10,7 @@ import { swaggerSpec } from './config/swagger';
 import { requestIdMiddleware } from './middleware/requestId';
 import { adminApiRateLimiter, mobileApiRateLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/errorHandler';
-import { NotFoundError } from './utils/errors';
+import { AppError, NotFoundError } from './utils/errors';
 import { adminHealthRouter, healthRouter } from './modules/health/health.routes';
 import { adminAuthRouter } from './modules/admin-auth/auth.routes';
 import { permissionsRouter, rolesRouter } from './modules/roles/roles.routes';
@@ -26,6 +26,7 @@ import { skillsRouter } from './modules/skills/skills.routes';
 import { bidsRouter } from './modules/bids/bids.routes';
 import { projectsRouter } from './modules/projects/projects.routes';
 import { paymentsRouter } from './modules/payments/payments.routes';
+import { directPaymentsAdminRouter } from './modules/payments/direct-payments-admin.routes';
 import { reviewsRouter } from './modules/reviews/reviews.routes';
 import { reportsRouter } from './modules/reports/reports.routes';
 import { disputesRouter } from './modules/disputes/disputes.routes';
@@ -45,6 +46,7 @@ import { mobileMarketplaceRouter } from './modules/mobile/mobile-marketplace.rou
 import { mobileOrdersRouter } from './modules/mobile/mobile-orders.routes';
 import { mobilePaymentsRouter } from './modules/mobile/mobile-payments.routes';
 import { mobileDirectPaymentsRouter } from './modules/mobile/mobile-direct-payments.routes';
+import { mobileSafetyRouter } from './modules/mobile/mobile-safety.routes';
 import { mobileCommsRouter } from './modules/mobile/mobile-comms.routes';
 import { adminStorageRouter, mobileStorageRouter } from './modules/storage/storage.routes';
 
@@ -70,13 +72,14 @@ export function createApp() {
           callback(null, true);
           return;
         }
-        callback(new Error('Origin not allowed by CORS'));
+        callback(new AppError(403, 'CORS_ORIGIN_DENIED', 'Origin not allowed by CORS'));
       },
       credentials: true
     })
   );
 
   app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(cookieParser());
 
   if (env.NODE_ENV !== 'test') {
@@ -88,8 +91,10 @@ export function createApp() {
     );
   }
 
-  // OpenAPI documentation
-  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  // OpenAPI documentation (disabled in production to avoid exposing API surface)
+  if (env.NODE_ENV !== 'production') {
+    app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  }
 
   // Public & health endpoints
   app.use('/api/v1', healthRouter);
@@ -113,6 +118,7 @@ export function createApp() {
   adminRouter.use('/projects', projectsRouter);
   adminRouter.use('/contracts', projectsRouter);
   adminRouter.use('/payments', paymentsRouter);
+  adminRouter.use('/direct-payments', directPaymentsAdminRouter);
   adminRouter.use('/reviews', reviewsRouter);
   adminRouter.use('/reports', reportsRouter);
   adminRouter.use('/disputes', disputesRouter);
@@ -140,6 +146,7 @@ export function createApp() {
   app.use('/api/v1', mobileMarketplaceRouter);
   app.use('/api/v1', mobilePaymentsRouter);
   app.use('/api/v1', mobileDirectPaymentsRouter);
+  app.use('/api/v1', mobileSafetyRouter);
   app.use('/api/v1', mobileOrdersRouter);
   app.use('/api/v1', mobileCommsRouter);
   app.use('/api/v1', mobileStorageRouter);

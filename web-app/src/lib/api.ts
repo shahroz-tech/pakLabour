@@ -59,7 +59,7 @@ export function getApiErrorMessage(error: unknown, fallback = 'Something went wr
   if (axios.isAxiosError(error)) {
     const data = error.response?.data as { error?: { message?: string } } | undefined;
     if (data?.error?.message) return data.error.message;
-    if (!error.response) return 'Network error. Please check your internet connection and backend server.';
+    if (!error.response) return 'Network error. Please check your internet connection and try again.';
   }
   if (error instanceof Error && error.message) return error.message;
   return fallback;

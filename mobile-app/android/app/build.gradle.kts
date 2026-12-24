@@ -30,7 +30,7 @@ android {
     defaultConfig {
         applicationId = "pk.paklabour.app"
         minSdk = maxOf(24, flutter.minSdkVersion)
-        targetSdk = 35
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 

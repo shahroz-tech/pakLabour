@@ -331,13 +331,18 @@ class _PaymentMethodEditorSheetState extends ConsumerState<_PaymentMethodEditorS
             const SizedBox(height: 10),
             TextField(
               controller: _numberCtrl,
-              keyboardType: _method == 'CASH' ? TextInputType.text : TextInputType.phone,
+              keyboardType: (_method == 'JAZZCASH' || _method == 'EASYPAISA')
+                  ? TextInputType.phone
+                  : TextInputType.text,
+              textCapitalization: _method == 'BANK_TRANSFER'
+                  ? TextCapitalization.characters
+                  : TextCapitalization.none,
               decoration: InputDecoration(
                 labelText: (_method == 'JAZZCASH' || _method == 'EASYPAISA')
                     ? 'Registered Mobile Number (03XXXXXXXXX)'
                     : _method == 'CASH'
                         ? 'Contact / Note (e.g. Cash on site)'
-                        : 'Account Number / IBAN',
+                        : 'Account Number / IBAN / Raast ID',
               ),
             ),
             if (_method == 'BANK_TRANSFER') ...[
@@ -348,9 +353,32 @@ class _PaymentMethodEditorSheetState extends ConsumerState<_PaymentMethodEditorS
               ),
             ],
             const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F9FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBAE6FD)),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Easy 3-Step QR Guide (Optional)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0C4A6E)),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    '1. Open JazzCash / Easypaisa / Bank app  •  2. Tap "My QR" & screenshot it  •  3. Upload below so customers can scan & pay you directly.',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF0369A1)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
             ImageUploadField(
               category: StorageCategory.workerPaymentQr,
-              label: 'Optional Wallet QR Image',
+              label: 'Optional Wallet / Raast QR Image',
               maxFiles: 1,
               onChanged: (files) => _qrImageUrl = files.isNotEmpty ? files.first.url : null,
             ),

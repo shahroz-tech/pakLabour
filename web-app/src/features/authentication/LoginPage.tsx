@@ -61,10 +61,15 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label htmlFor="password" className="mb-1.5 block text-sm font-semibold text-slate-800">
-                Password
-              </label>
-              <Input id="password" type="password" {...register('password')} />
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="password" className="block text-sm font-semibold text-slate-800">
+                  Password
+                </label>
+                <Link to="/forgot-password" className="text-xs font-semibold text-navy hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
+              <Input id="password" type="password" autoComplete="current-password" {...register('password')} />
               {errors.password && <p className="mt-1 text-xs font-medium text-red-600">{errors.password.message}</p>}
             </div>
 

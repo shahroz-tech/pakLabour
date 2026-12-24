@@ -102,6 +102,12 @@ export default function ReportsPage() {
         <Dialog open={Boolean(target)} onOpenChange={(o) => !o && setTarget(null)}>
           <DialogContent>
             <DialogHeader><DialogTitle>Update Report Status</DialogTitle></DialogHeader>
+            {target ? (
+              <div className="rounded-md border bg-muted/40 p-3 text-xs">
+                <p className="font-semibold text-muted-foreground">Report Description</p>
+                <p className="mt-1 whitespace-pre-wrap">{target.description}</p>
+              </div>
+            ) : null}
             <div className="space-y-3">
               <div className="space-y-1">
                 <Label htmlFor="rep-status">Status</Label>
@@ -123,6 +129,9 @@ export default function ReportsPage() {
                 <Label htmlFor="rep-res">Resolution / Investigation Notes</Label>
                 <Input id="rep-res" value={resolutionSummary} onChange={(e) => setResolutionSummary(e.target.value)} />
               </div>
+              {updateMutation.isError ? (
+                <p className="text-xs text-destructive">{updateMutation.error.message}</p>
+              ) : null}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setTarget(null)}>Cancel</Button>

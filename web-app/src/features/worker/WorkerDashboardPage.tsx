@@ -5,22 +5,31 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge } from '@/components/ui/badge';
 import { EmptyState, LoadingState } from '@/components/shared/FeedbackBanner';
+import { apiClient } from '@/lib/api';
 import { formatPkr } from '@/lib/utils';
-import { marketplaceService, ordersService, paymentsService } from '@/services/apiServices';
+import { marketplaceService, ordersService } from '@/services/apiServices';
 import { useAuthStore } from '@/stores/authStore';
 
 export function WorkerDashboardPage() {
   const user = useAuthStore((s) => s.user);
-  const earningsQ = useQuery({ queryKey: ['worker-earnings'], queryFn: paymentsService.getWorkerEarnings });
+  const historyQ = useQuery({
+    queryKey: ['worker-direct-payment-history'],
+    queryFn: async () => {
+      const res = await apiClient.get<{
+        data: { summary: { totalConfirmedPkr: number; awaitingConfirmationPkr: number; disputedPkr: number } };
+      }>('/worker/payment-history');
+      return res.data.data;
+    }
+  });
   const recJobsQ = useQuery({ queryKey: ['rec-jobs'], queryFn: marketplaceService.getRecommendedJobs });
   const ordersQ = useQuery({ queryKey: ['my-orders'], queryFn: ordersService.getOrders });
   const bidsQ = useQuery({ queryKey: ['my-bids'], queryFn: ordersService.getMyBids });
 
-  if (earningsQ.isLoading || recJobsQ.isLoading || ordersQ.isLoading) {
+  if (historyQ.isLoading || recJobsQ.isLoading || ordersQ.isLoading) {
     return <LoadingState label="Loading your worker dashboard..." />;
   }
 
-  const wallet = earningsQ.data?.wallet;
+  const summary = historyQ.data?.summary ?? { totalConfirmedPkr: 0, awaitingConfirmationPkr: 0, disputedPkr: 0 };
   const recJobs = recJobsQ.data?.jobs ?? [];
   const orders = ordersQ.data ?? [];
   const pendingBids = (bidsQ.data ?? []).filter((b) => b.status === 'PENDING');
@@ -43,10 +52,10 @@ export function WorkerDashboardPage() {
 
       <div className="flex flex-col justify-between gap-4 rounded-xl bg-navy p-6 text-white sm:flex-row sm:items-center">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-amber-300">Available to Withdraw</p>
-          <p className="mt-1 text-3xl font-extrabold">{formatPkr(wallet?.availableBalancePkr)}</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-amber-300">Direct P2P Confirmed (0% Fee)</p>
+          <p className="mt-1 text-3xl font-extrabold">{formatPkr(summary.totalConfirmedPkr)}</p>
           <p className="mt-1 text-xs text-slate-300">
-            Pending Milestone Earnings: {formatPkr(wallet?.pendingEarningsPkr)} · Total Earned: {formatPkr(wallet?.totalEarnedPkr)}
+            Awaiting Confirmation: {formatPkr(summary.awaitingConfirmationPkr)} · 100% goes directly to you
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -54,7 +63,7 @@ export function WorkerDashboardPage() {
             <Link to="/jobs"><Search className="h-4 w-4" /> Find Jobs</Link>
           </Button>
           <Button asChild variant="outline" className="border-slate-500 bg-white/10 text-white hover:bg-white/20">
-            <Link to="/worker/earnings"><Wallet className="h-4 w-4" /> Withdraw Money</Link>
+            <Link to="/worker/earnings"><Wallet className="h-4 w-4" /> Payment History</Link>
           </Button>
         </div>
       </div>
@@ -69,8 +78,8 @@ export function WorkerDashboardPage() {
           <p className="mt-1 text-2xl font-extrabold text-amber-600">{pendingBids.length}</p>
         </CardContent></Card>
         <Card><CardContent className="p-5">
-          <p className="text-xs font-bold uppercase text-slate-500">Withdrawn PKR</p>
-          <p className="mt-1 text-2xl font-extrabold text-emerald-700">{formatPkr(wallet?.withdrawnAmountPkr)}</p>
+          <p className="text-xs font-bold uppercase text-slate-500">Awaiting Payment Check</p>
+          <p className="mt-1 text-2xl font-extrabold text-emerald-700">{formatPkr(summary.awaitingConfirmationPkr)}</p>
         </CardContent></Card>
       </div>
 

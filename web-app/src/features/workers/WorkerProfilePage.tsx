@@ -14,7 +14,7 @@ import { useAuthStore } from '@/stores/authStore';
 export function WorkerProfilePage() {
   const { id = '' } = useParams();
   const user = useAuthStore((s) => s.user);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const { data: worker, isLoading, isError, error } = useQuery({
     queryKey: ['worker-profile', id],
@@ -26,9 +26,12 @@ export function WorkerProfilePage() {
     if (!worker) return;
     try {
       const res = await marketplaceService.toggleSaveWorker(worker.id);
-      setSavedNotice(res.saved ? 'Worker saved to your shortlist.' : 'Worker removed from saved list.');
+      setSavedNotice({
+        type: 'success',
+        text: res.saved ? 'Worker saved to your shortlist.' : 'Worker removed from saved list.'
+      });
     } catch (err) {
-      setSavedNotice(getApiErrorMessage(err));
+      setSavedNotice({ type: 'error', text: getApiErrorMessage(err) });
     }
   };
 
@@ -37,7 +40,7 @@ export function WorkerProfilePage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-      {savedNotice && <FeedbackBanner type="success" message={savedNotice} />}
+      {savedNotice && <FeedbackBanner type={savedNotice.type} message={savedNotice.text} />}
 
       <Card>
         <CardContent className="flex flex-col justify-between gap-6 p-6 md:flex-row md:items-center">

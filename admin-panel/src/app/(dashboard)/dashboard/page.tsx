@@ -290,7 +290,7 @@ export default function DashboardOverviewPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Review Sentiment Distribution</CardTitle>
-              <CardDescription>FastAPI NLP classification across customer reviews.</CardDescription>
+              <CardDescription>In-process sentiment analysis across English customer reviews.</CardDescription>
             </CardHeader>
             <CardContent className="h-64">
               {analyticsQuery.isLoading ? (

@@ -3,6 +3,7 @@ export type StorageCategory =
   | 'worker-profile'
   | 'worker-portfolio'
   | 'worker-payment-qr'
+  | 'payment-proof'
   | 'job-image'
   | 'work-evidence'
   | 'chat-attachment'
@@ -77,6 +78,12 @@ export const STORAGE_CATEGORIES: Record<StorageCategory, CategoryConfig> = {
   },
   'worker-payment-qr': {
     prefix: 'payment-qr/',
+    visibility: 'PRIVATE',
+    maxBytes: IMAGE_MAX_BYTES,
+    mimeTypes: IMAGE_MIMES
+  },
+  'payment-proof': {
+    prefix: 'payment-proofs/',
     visibility: 'PRIVATE',
     maxBytes: IMAGE_MAX_BYTES,
     mimeTypes: IMAGE_MIMES

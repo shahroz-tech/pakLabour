@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
@@ -38,13 +38,16 @@ export function SubmitProposalPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const initializedRef = useRef(false);
+
   useEffect(() => {
-    if (job && !totalPrice) {
+    if (job && !initializedRef.current) {
+      initializedRef.current = true;
       const budget = String(Number(job.budgetPkr) || 0);
       setTotalPrice(budget);
       setMilestones([{ title: 'Complete Project Work', description: 'Work completed cleanly per agreement', amountPkr: budget }]);
     }
-  }, [job, totalPrice]);
+  }, [job]);
 
   const milestoneSum = milestones.reduce((acc, m) => acc + (Number(m.amountPkr) || 0), 0);
   const proposedNum = Number(totalPrice) || 0;

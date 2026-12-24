@@ -33,12 +33,17 @@ class DioClient {
           handler.next(options);
         },
         onError: (error, handler) async {
-          if (error.response?.statusCode == 401 && error.requestOptions.extra['skipAuth'] != true) {
+          final reqOptions = error.requestOptions;
+          final alreadyRetried = reqOptions.extra['_retried'] == true;
+          if (error.response?.statusCode == 401 &&
+              reqOptions.extra['skipAuth'] != true &&
+              !alreadyRetried) {
             final refreshed = await _tryRefreshToken();
             if (refreshed) {
+              reqOptions.extra['_retried'] = true;
               final token = await _storage.getAccessToken();
-              error.requestOptions.headers['Authorization'] = 'Bearer $token';
-              final retryRes = await _dio.fetch(error.requestOptions);
+              reqOptions.headers['Authorization'] = 'Bearer $token';
+              final retryRes = await _dio.fetch(reqOptions);
               handler.resolve(retryRes);
               return;
             } else {
@@ -71,7 +76,13 @@ class DioClient {
         return false;
       }
 
-      final refreshDio = Dio(BaseOptions(baseUrl: ApiEndpoints.baseUrl));
+      final refreshDio = Dio(
+        BaseOptions(
+          baseUrl: ApiEndpoints.baseUrl,
+          connectTimeout: const Duration(seconds: 12),
+          receiveTimeout: const Duration(seconds: 15),
+        ),
+      );
       final res = await refreshDio.post(
         ApiEndpoints.refresh,
         data: {'refreshToken': refreshToken},

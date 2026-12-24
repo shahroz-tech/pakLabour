@@ -252,7 +252,7 @@ class _LocationPickerMapScreenState extends State<LocationPickerMapScreen> {
                   children: [
                     TileLayer(
                       urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.paklabour.app',
+                      userAgentPackageName: 'pk.paklabour.app',
                     ),
                     MarkerLayer(
                       markers: [

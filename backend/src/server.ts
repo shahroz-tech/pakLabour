@@ -4,6 +4,7 @@ import { createApp } from './app';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { prisma } from './config/prisma';
+import { getRedisClient } from './config/redis';
 import { registerChatNamespace } from './config/chatSocket';
 import { verifyAccessToken, verifyMobileAccessToken } from './utils/jwt';
 
@@ -22,7 +23,7 @@ export const io = new SocketIOServer(server, {
 });
 
 const adminNamespace = io.of('/admin');
-adminNamespace.use((socket, next) => {
+adminNamespace.use(async (socket, next) => {
   const token = socket.handshake.auth?.token as string | undefined;
   if (!token) {
     next(new Error('Unauthorized'));
@@ -30,6 +31,14 @@ adminNamespace.use((socket, next) => {
   }
   try {
     const payload = verifyAccessToken(token);
+    const session = await prisma.adminSession.findUnique({
+      where: { id: payload.sessionId },
+      include: { user: { select: { status: true, deletedAt: true } } }
+    });
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== 'ACTIVE' || session.user.deletedAt) {
+      next(new Error('Session expired or revoked'));
+      return;
+    }
     socket.data.adminUserId = payload.sub;
     socket.data.roleSlug = payload.roleSlug;
     next();
@@ -47,7 +56,7 @@ adminNamespace.on('connection', (socket) => {
 
 const chatNamespace = io.of('/chat');
 registerChatNamespace(chatNamespace);
-chatNamespace.use((socket, next) => {
+chatNamespace.use(async (socket, next) => {
   const token = socket.handshake.auth?.token as string | undefined;
   if (!token) {
     next(new Error('Unauthorized'));
@@ -55,6 +64,14 @@ chatNamespace.use((socket, next) => {
   }
   try {
     const payload = verifyMobileAccessToken(token);
+    const session = await prisma.mobileSession.findUnique({
+      where: { id: payload.sessionId },
+      include: { user: { select: { status: true, deletedAt: true } } }
+    });
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== 'ACTIVE' || session.user.deletedAt) {
+      next(new Error('Session expired or revoked'));
+      return;
+    }
     socket.data.userId = payload.sub;
     socket.data.activeRole = payload.activeRole;
     next();
@@ -147,12 +164,30 @@ server.listen(env.PORT, () => {
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Shutting down backend gracefully...');
+  const forceExit = setTimeout(() => {
+    logger.error('Graceful shutdown timed out; forcing exit');
+    process.exit(1);
+  }, 10_000);
+  forceExit.unref();
+
   io.close();
   server.close(async () => {
-    await prisma.$disconnect();
+    const redis = getRedisClient();
+    await Promise.allSettled([
+      prisma.$disconnect(),
+      redis ? redis.quit().catch(() => {}) : Promise.resolve()
+    ]);
+    clearTimeout(forceExit);
     process.exit(0);
   });
 }
 
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('unhandledRejection', (reason) => {
+  logger.error({ err: reason }, 'Unhandled promise rejection');
+});
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'Uncaught exception');
+  void shutdown('uncaughtException');
+});

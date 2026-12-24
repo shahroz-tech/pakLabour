@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { authenticator } from 'otplib';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
+import { decryptSecret } from '../../utils/crypto';
+import { sendEmail } from '../notifications/email.service';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../../utils/errors';
 import {
   generateRandomToken,
@@ -115,7 +117,8 @@ export async function loginAdmin(
     if (!mfaCode) {
       throw new UnauthorizedError('Multi-factor authentication code is required', 'MFA_REQUIRED');
     }
-    const isValidMfa = authenticator.check(mfaCode, user.adminProfile.mfaSecretEncrypted);
+    const mfaSecret = decryptSecret(user.adminProfile.mfaSecretEncrypted);
+    const isValidMfa = authenticator.check(mfaCode, mfaSecret);
     if (!isValidMfa) {
       await prisma.loginAttempt.create({
         data: {
@@ -339,6 +342,12 @@ export async function requestPasswordReset(email: string, ctx: LoginContext) {
       tokenHash: hashToken(rawToken),
       expiresAt
     }
+  });
+
+  await sendEmail({
+    to: user.email,
+    subject: 'Pak-Labour Admin — Password Reset Request',
+    text: `Hello ${user.fullName},\n\nUse the following reset code within 30 minutes to reset your Pak-Labour Admin password:\n\n${rawToken}\n\nIf you did not request this, contact security immediately.`
   });
 
   await recordAuditLog({

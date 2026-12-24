@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /customer/
+Disallow: /worker/
+Disallow: /orders/
+Disallow: /messages
+Disallow: /notifications
+Disallow: /profile

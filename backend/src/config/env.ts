@@ -8,6 +8,7 @@ const isTest = process.env.NODE_ENV === 'test';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
+  PUBLIC_API_BASE_URL: z.string().optional().default(''),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -23,6 +24,13 @@ const envSchema = z.object({
     .default(isTest ? 'test_only_refresh_secret_key_min_32_characters_long' : ''),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_DAYS: z.coerce.number().int().positive().default(7),
+  MOBILE_REFRESH_EXPIRES_IN: z.string().default('30d'),
+  // Master key for AES-256-GCM encryption of admin-panel credentials & MFA secrets.
+  // Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+  SETTINGS_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .default(isTest ? '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' : ''),
   COOKIE_SECURE: z
     .string()
     .optional()
@@ -30,16 +38,23 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:5173'),
   PAYMENT_PROVIDER: z.string().optional().default(''),
   SMTP_HOST: z.string().optional().default(''),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM: z.string().optional().default(''),
   FIREBASE_PROJECT_ID: z.string().optional().default(''),
   FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
   FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(''),
-  FCM_SERVER_KEY: z.string().optional().default(''),
   MAPS_PROVIDER: z.string().optional().default(''),
-  STORAGE_PROVIDER: z.string().optional().default('local'),
+  MAPS_API_KEY: z.string().optional().default(''),
+  STORAGE_PROVIDER: z.string().optional().default('r2'),
   // SigV4 signing region for the S3-compatible storage endpoint.
-  // Use 'auto' for Cloudflare R2, or the real region for other providers
-  // (e.g. the Supabase project region, 'us-east-1', 'us-west-004', ...).
+  // Use 'auto' for Cloudflare R2, or the real region for other providers.
   STORAGE_REGION: z.string().optional().default('auto'),
   R2_ACCOUNT_ID: z.string().optional().default(''),
   R2_ACCESS_KEY_ID: z.string().optional().default(''),

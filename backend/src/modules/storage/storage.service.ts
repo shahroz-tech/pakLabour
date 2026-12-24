@@ -9,9 +9,8 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { FileAsset } from '@prisma/client';
 import { prisma } from '../../config/prisma';
-import { env } from '../../config/env';
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
-import { getR2Bucket, getR2Client, isR2Configured } from './r2.client';
+import { getR2Client, isR2Configured } from './r2.client';
 import {
   DOWNLOAD_URL_TTL_SECONDS,
   STORAGE_CATEGORIES,
@@ -51,32 +50,73 @@ function safeExtension(filename: string, mime: string): string {
   return EXT_BY_MIME[mime.toLowerCase()] ?? '';
 }
 
-function assertStorageReady(): void {
-  if (!isR2Configured()) {
+async function assertStorageReady(): Promise<void> {
+  if (!(await isR2Configured())) {
     throw new AppError(
       503,
       'STORAGE_NOT_CONFIGURED',
-      'Cloudflare R2 storage is not configured. Set the R2_* environment variables to enable uploads.'
+      'Object storage is not configured. Configure storage credentials in Admin Panel → Settings → Storage.'
     );
   }
 }
 
-/**
- * Builds the client-facing URL used to display/download a file.
- * - PUBLIC files use the R2 public delivery base URL when configured.
- * - Everything else (private, or public without a CDN base) uses the backend
- *   content endpoint, which authorizes the request and redirects to a short-lived
- *   presigned URL. This keeps a stable URL in the database while never exposing R2.
- */
-export function buildFileUrl(asset: FileAsset, baseUrl: string, contentPathPrefix = '/api/v1/storage/files'): string {
-  if (asset.visibility === 'PUBLIC' && env.R2_PUBLIC_BASE_URL) {
-    return `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${asset.objectKey}`;
+export function buildFileUrl(
+  asset: FileAsset,
+  baseUrl: string,
+  publicBaseUrl: string,
+  contentPathPrefix = '/api/v1/storage/files'
+): string {
+  if (asset.visibility === 'PUBLIC' && publicBaseUrl) {
+    return `${publicBaseUrl.replace(/\/+$/, '')}/${asset.objectKey}`;
   }
   return `${baseUrl}${contentPathPrefix}/${asset.id}/content`;
 }
 
+async function assertEntityAccess(
+  requester: Requester,
+  entityType?: string,
+  entityId?: string
+): Promise<void> {
+  if (!entityType || !entityId || requester.isAdmin) return;
+
+  if (entityType === 'conversation') {
+    const conv = await prisma.conversation.findUnique({
+      where: { id: entityId },
+      include: {
+        participants: { select: { userId: true } },
+        job: {
+          include: {
+            project: { select: { workerId: true } },
+            bids: { select: { workerId: true } }
+          }
+        }
+      }
+    });
+    if (!conv) throw new NotFoundError('Conversation not found');
+    const ok =
+      conv.participants.some((p) => p.userId === requester.userId) ||
+      conv.job?.customerId === requester.customerProfileId ||
+      conv.job?.project?.workerId === requester.workerProfileId ||
+      conv.job?.bids.some((b) => b.workerId === requester.workerProfileId);
+    if (!ok) throw new ForbiddenError('Not authorized to attach files to this conversation');
+  }
+
+  if (entityType === 'project') {
+    const project = await prisma.project.findUnique({
+      where: { id: entityId },
+      select: { customerId: true, workerId: true }
+    });
+    if (!project) throw new NotFoundError('Order not found');
+    const ok =
+      project.customerId === requester.customerProfileId ||
+      project.workerId === requester.workerProfileId;
+    if (!ok) throw new ForbiddenError('Not authorized to attach files to this order');
+  }
+}
+
 export async function createUploadIntent(params: {
   ownerId: string;
+  requester?: Requester;
   category: StorageCategory;
   filename: string;
   contentType: string;
@@ -89,7 +129,7 @@ export async function createUploadIntent(params: {
   expiresIn: number;
   headers: Record<string, string>;
 }> {
-  assertStorageReady();
+  await assertStorageReady();
 
   const config = STORAGE_CATEGORIES[params.category];
   if (!config) {
@@ -100,17 +140,22 @@ export async function createUploadIntent(params: {
   if (!config.mimeTypes.includes(mime)) {
     throw new ValidationError(`Unsupported file type "${params.contentType}" for ${params.category}`);
   }
-  if (!Number.isFinite(params.sizeBytes) || params.sizeBytes <= 0) {
+  const sizeBytes = Math.round(params.sizeBytes);
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
     throw new ValidationError('File size must be greater than zero');
   }
-  if (params.sizeBytes > config.maxBytes) {
+  if (sizeBytes > config.maxBytes) {
     throw new ValidationError(
       `File is too large. Maximum allowed size is ${Math.round(config.maxBytes / (1024 * 1024))}MB`
     );
   }
 
+  if (params.requester) {
+    await assertEntityAccess(params.requester, params.entityType, params.entityId);
+  }
+
   const objectKey = `${config.prefix}${params.ownerId}/${crypto.randomUUID()}${safeExtension(params.filename, mime)}`;
-  const bucket = getR2Bucket();
+  const { client, bucket } = await getR2Client();
 
   const asset = await prisma.fileAsset.create({
     data: {
@@ -119,7 +164,7 @@ export async function createUploadIntent(params: {
       bucket,
       originalFilename: (params.filename || 'file').slice(0, 255),
       mimeType: mime,
-      sizeBytes: Math.round(params.sizeBytes),
+      sizeBytes,
       category: params.category,
       entityType: params.entityType ?? null,
       entityId: params.entityId ?? null,
@@ -129,11 +174,12 @@ export async function createUploadIntent(params: {
   });
 
   const uploadUrl = await getSignedUrl(
-    getR2Client(),
+    client,
     new PutObjectCommand({
       Bucket: bucket,
       Key: objectKey,
-      ContentType: mime
+      ContentType: mime,
+      ContentLength: sizeBytes
     }),
     { expiresIn: UPLOAD_URL_TTL_SECONDS }
   );
@@ -152,7 +198,8 @@ export async function confirmUpload(params: {
   baseUrl: string;
   contentPathPrefix?: string;
 }): Promise<{ asset: FileAsset; url: string }> {
-  assertStorageReady();
+  await assertStorageReady();
+  const { client, publicBaseUrl } = await getR2Client();
 
   const asset = await prisma.fileAsset.findUnique({ where: { id: params.fileId } });
   if (!asset || asset.status === 'DELETED') {
@@ -163,35 +210,47 @@ export async function confirmUpload(params: {
   }
 
   if (asset.status === 'UPLOADED') {
-    return { asset, url: buildFileUrl(asset, params.baseUrl, params.contentPathPrefix) };
+    return { asset, url: buildFileUrl(asset, params.baseUrl, publicBaseUrl, params.contentPathPrefix) };
   }
 
   let head;
   try {
-    head = await getR2Client().send(
+    head = await client.send(
       new HeadObjectCommand({ Bucket: asset.bucket, Key: asset.objectKey })
     );
   } catch {
     throw new ValidationError('Upload could not be verified. The file was not found in storage.');
   }
 
+  const config = STORAGE_CATEGORIES[asset.category as StorageCategory];
+  const actualSize = typeof head.ContentLength === 'number' && head.ContentLength > 0 ? head.ContentLength : asset.sizeBytes;
+  const actualMime = (head.ContentType ? head.ContentType.split(';')[0].trim().toLowerCase() : asset.mimeType);
+
+  if (config && (actualSize > config.maxBytes || !config.mimeTypes.includes(actualMime))) {
+    try {
+      await client.send(new DeleteObjectCommand({ Bucket: asset.bucket, Key: asset.objectKey }));
+    } catch {
+      // ignore cleanup errors
+    }
+    await prisma.fileAsset.update({
+      where: { id: asset.id },
+      data: { status: 'DELETED', deletedAt: new Date() }
+    });
+    throw new ValidationError('Uploaded file violates allowed size or MIME type policy.');
+  }
+
   const updated = await prisma.fileAsset.update({
     where: { id: asset.id },
     data: {
       status: 'UPLOADED',
-      sizeBytes: typeof head.ContentLength === 'number' && head.ContentLength > 0 ? head.ContentLength : asset.sizeBytes,
-      mimeType: head.ContentType ? head.ContentType.toLowerCase() : asset.mimeType
+      sizeBytes: actualSize,
+      mimeType: actualMime
     }
   });
 
-  return { asset: updated, url: buildFileUrl(updated, params.baseUrl, params.contentPathPrefix) };
+  return { asset: updated, url: buildFileUrl(updated, params.baseUrl, publicBaseUrl, params.contentPathPrefix) };
 }
 
-/**
- * Resolves whether a requester may read a file.
- * PUBLIC files are readable by anyone. PRIVATE files are readable by their owner,
- * an admin, or a counterparty related to the file's entity (chat conversation / project).
- */
 export async function canReadFile(asset: FileAsset, requester: Requester): Promise<boolean> {
   if (asset.visibility === 'PUBLIC') return true;
   if (requester.isAdmin) return true;
@@ -242,27 +301,41 @@ export async function canReadFile(asset: FileAsset, requester: Requester): Promi
       select: { id: true }
     });
     if (workerProfile) {
-      const acceptedOrder = await prisma.project.findFirst({
+      const activeOrder = await prisma.project.findFirst({
         where: {
           customerId: requester.customerProfileId,
-          workerId: workerProfile.id
+          workerId: workerProfile.id,
+          status: { notIn: ['CANCELLED'] }
         },
         select: { id: true }
       });
-      if (acceptedOrder) return true;
+      if (activeOrder) return true;
+    }
+  }
+
+  if (asset.category === 'payment-proof' && asset.entityId) {
+    const project = await prisma.project.findUnique({
+      where: { id: asset.entityId },
+      select: { customerId: true, workerId: true }
+    });
+    if (
+      project &&
+      (project.customerId === requester.customerProfileId || project.workerId === requester.workerProfileId)
+    ) {
+      return true;
     }
   }
 
   return false;
 }
 
-/** Returns the destination URL a content request should redirect to. */
 export async function resolveContentTargetUrl(asset: FileAsset): Promise<string> {
-  if (asset.visibility === 'PUBLIC' && env.R2_PUBLIC_BASE_URL) {
-    return `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${asset.objectKey}`;
+  const { client, publicBaseUrl } = await getR2Client();
+  if (asset.visibility === 'PUBLIC' && publicBaseUrl) {
+    return `${publicBaseUrl.replace(/\/+$/, '')}/${asset.objectKey}`;
   }
   return getSignedUrl(
-    getR2Client(),
+    client,
     new GetObjectCommand({ Bucket: asset.bucket, Key: asset.objectKey }),
     { expiresIn: DOWNLOAD_URL_TTL_SECONDS }
   );
@@ -282,7 +355,8 @@ export async function getFileForRequester(
   if (!allowed) {
     throw new ForbiddenError('You do not have permission to access this file');
   }
-  return { asset, url: buildFileUrl(asset, baseUrl, contentPathPrefix) };
+  const { publicBaseUrl } = await getR2Client().catch(() => ({ publicBaseUrl: '' }));
+  return { asset, url: buildFileUrl(asset, baseUrl, publicBaseUrl, contentPathPrefix) };
 }
 
 export async function listFiles(params: {
@@ -306,14 +380,19 @@ export async function listFiles(params: {
     orderBy: { createdAt: 'desc' },
     take: 200
   });
-  return assets.map((asset) => ({ asset, url: buildFileUrl(asset, params.baseUrl, params.contentPathPrefix) }));
+  const { publicBaseUrl } = await getR2Client().catch(() => ({ publicBaseUrl: '' }));
+  return assets.map((asset) => ({
+    asset,
+    url: buildFileUrl(asset, params.baseUrl, publicBaseUrl, params.contentPathPrefix)
+  }));
 }
 
 export async function deleteFile(params: {
   fileId: string;
   requester: Requester;
 }): Promise<{ deleted: true }> {
-  assertStorageReady();
+  await assertStorageReady();
+  const { client } = await getR2Client();
 
   const asset = await prisma.fileAsset.findUnique({ where: { id: params.fileId } });
   if (!asset || asset.status === 'DELETED') {
@@ -324,9 +403,9 @@ export async function deleteFile(params: {
   }
 
   try {
-    await getR2Client().send(new DeleteObjectCommand({ Bucket: asset.bucket, Key: asset.objectKey }));
+    await client.send(new DeleteObjectCommand({ Bucket: asset.bucket, Key: asset.objectKey }));
   } catch {
-    // Object may already be gone; still mark the record as deleted.
+    // Object may already be gone; still mark record deleted.
   }
 
   await prisma.fileAsset.update({
@@ -337,12 +416,9 @@ export async function deleteFile(params: {
   return { deleted: true };
 }
 
-/**
- * Removes PENDING records (and any orphaned objects) that were never confirmed,
- * e.g. a user picked an image but abandoned the upload.
- */
 export async function cleanupOrphanedUploads(olderThanMinutes = 1440): Promise<{ cleaned: number }> {
-  assertStorageReady();
+  await assertStorageReady();
+  const { client } = await getR2Client();
 
   const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000);
   const stale = await prisma.fileAsset.findMany({
@@ -353,11 +429,14 @@ export async function cleanupOrphanedUploads(olderThanMinutes = 1440): Promise<{
   let cleaned = 0;
   for (const asset of stale) {
     try {
-      await getR2Client().send(new DeleteObjectCommand({ Bucket: asset.bucket, Key: asset.objectKey }));
+      await client.send(new DeleteObjectCommand({ Bucket: asset.bucket, Key: asset.objectKey }));
     } catch {
       // ignore missing objects
     }
-    await prisma.fileAsset.update({ where: { id: asset.id }, data: { status: 'DELETED', deletedAt: new Date() } });
+    await prisma.fileAsset.update({
+      where: { id: asset.id },
+      data: { status: 'DELETED', deletedAt: new Date() }
+    });
     cleaned += 1;
   }
   return { cleaned };

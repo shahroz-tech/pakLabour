@@ -22,6 +22,7 @@ import {
 } from '../../utils/jwt';
 import { sendSuccess } from '../../utils/response';
 import { recordAuditLog } from '../audit-logs/audit.service';
+import { sendEmail } from '../notifications/email.service';
 
 const pakPhoneRegex = /^(\+92|0)3\d{9}$/;
 
@@ -372,6 +373,11 @@ mobileAuthRouter.post('/forgot-password', authRateLimiter, validate({ body: forg
           expiresAt: new Date(Date.now() + 30 * 60 * 1000)
         }
       });
+      await sendEmail({
+        to: user.email,
+        subject: 'Pak-Labour — Password Reset Request',
+        text: `Hello ${user.fullName},\n\nUse the following reset code within 30 minutes to reset your Pak-Labour password:\n\n${rawToken}\n\nIf you did not request this, you can safely ignore this email.`
+      });
     }
     sendSuccess(res, {
       message: 'If an account exists for that email, password reset instructions were generated.'
@@ -499,11 +505,37 @@ mobileAuthRouter.post('/switch-role', requireMobileAuth, validate({ body: switch
 
 mobileAuthRouter.delete('/account', requireMobileAuth, async (req, res, next) => {
   try {
-    const userId = req.mobileUser!.userId;
+    const { userId, customerProfileId, workerProfileId } = req.mobileUser!;
+
+    const activeOrders = await prisma.project.count({
+      where: {
+        status: { in: ['IN_PROGRESS', 'PENDING_COMPLETION', 'DISPUTED'] },
+        OR: [
+          ...(customerProfileId ? [{ customerId: customerProfileId }] : []),
+          ...(workerProfileId ? [{ workerId: workerProfileId }] : [])
+        ]
+      }
+    });
+    if (activeOrders > 0) {
+      throw new ConflictError(
+        'Cannot delete your account while you have active or disputed orders. Complete or resolve them first.'
+      );
+    }
+
+    const tombstoneEmail = `deleted+${userId}@deleted.paklabour.local`;
     await prisma.$transaction([
       prisma.user.update({
         where: { id: userId },
-        data: { status: 'DEACTIVATED', deletedAt: new Date(), fcmToken: null }
+        data: {
+          status: 'DEACTIVATED',
+          deletedAt: new Date(),
+          fullName: 'Deleted User',
+          email: tombstoneEmail,
+          phone: null,
+          address: null,
+          avatarUrl: null,
+          fcmToken: null
+        }
       }),
       prisma.mobileSession.updateMany({
         where: { userId, revokedAt: null },
