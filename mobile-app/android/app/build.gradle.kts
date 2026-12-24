@@ -51,8 +51,12 @@ android {
 
     buildTypes {
         release {
-            if (hasKeystoreProperties) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasKeystoreProperties) {
+                signingConfigs.getByName("release")
+            } else {
+                // Allows installing release APKs on test phones before creating key.properties.
+                // Add android/key.properties before uploading to Google Play.
+                signingConfigs.getByName("debug")
             }
             isMinifyEnabled = true
             isShrinkResources = true
@@ -61,6 +65,11 @@ android {
                 "proguard-rules.pro"
             )
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 

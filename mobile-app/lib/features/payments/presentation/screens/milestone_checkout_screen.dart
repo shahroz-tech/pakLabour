@@ -7,13 +7,15 @@ class MilestoneCheckoutScreen extends StatelessWidget {
   const MilestoneCheckoutScreen({
     super.key,
     required this.milestoneId,
-    required this.orderId,
+    this.orderId,
+    this.orderTitle = 'Construction Order',
     required this.milestoneTitle,
     required this.amountPkr,
   });
 
   final String milestoneId;
-  final String orderId;
+  final String? orderId;
+  final String orderTitle;
   final String milestoneTitle;
   final double amountPkr;
 
@@ -31,12 +33,12 @@ class MilestoneCheckoutScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.verified_user, size: 48, color: Color(0xFF047857)),
+                  const Icon(Icons.verified_user, size: 48, color: AppColors.successGreen),
                   const SizedBox(height: 12),
                   const Text(
                     '0% Platform Fee — Pay Directly',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.navy),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.primaryNavy),
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -46,7 +48,15 @@ class MilestoneCheckoutScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 20),
                   ElevatedButton(
-                    onPressed: () => context.go('/orders/$orderId'),
+                    onPressed: () {
+                      if (orderId != null && orderId!.isNotEmpty) {
+                        context.go('/orders/$orderId');
+                      } else if (context.canPop()) {
+                        context.pop();
+                      } else {
+                        context.go('/');
+                      }
+                    },
                     child: const Text('Open Order to Pay Directly'),
                   ),
                 ],

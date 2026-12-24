@@ -82,7 +82,7 @@ class _ReceivePaymentQrScreenState extends ConsumerState<ReceivePaymentQrScreen>
       builder: (ctx) => AlertDialog(
         title: const Text('Confirm Payment Received?'),
         content: Text(
-          'Only tap Confirm after verifying ${CurrencyFormatter.pkr(widget.amountPkr)} actually arrived in your real account or cash in hand.',
+          'Only tap Confirm after verifying ${CurrencyFormatter.formatPkr(widget.amountPkr)} actually arrived in your real account or cash in hand.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
@@ -96,7 +96,7 @@ class _ReceivePaymentQrScreenState extends ConsumerState<ReceivePaymentQrScreen>
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await ref.read(ordersRepositoryProvider).confirmDirectPayment(
+      await ref.read(ordersRepositoryProvider).confirmOrderPayment(
             orderId: widget.orderId,
             paymentId: paymentId,
           );
@@ -120,9 +120,9 @@ class _ReceivePaymentQrScreenState extends ConsumerState<ReceivePaymentQrScreen>
     final selected = _methods.isNotEmpty ? _methods[_selectedIdx.clamp(0, _methods.length - 1)] : null;
 
     return Scaffold(
-      backgroundColor: AppTheme.navy,
+      backgroundColor: AppColors.primaryNavy,
       appBar: AppBar(
-        backgroundColor: AppTheme.navy,
+        backgroundColor: AppColors.primaryNavy,
         foregroundColor: Colors.white,
         title: const Text('Receive Payment'),
         elevation: 0,
@@ -140,7 +140,7 @@ class _ReceivePaymentQrScreenState extends ConsumerState<ReceivePaymentQrScreen>
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.qr_code_2, size: 48, color: AppTheme.navy),
+                              const Icon(Icons.qr_code_2, size: 48, color: AppColors.primaryNavy),
                               const SizedBox(height: 12),
                               const Text(
                                 'No payment account added yet',
@@ -202,11 +202,11 @@ class _ReceivePaymentQrScreenState extends ConsumerState<ReceivePaymentQrScreen>
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                CurrencyFormatter.pkr(widget.amountPkr),
+                                CurrencyFormatter.formatPkr(widget.amountPkr),
                                 style: const TextStyle(
                                   fontSize: 30,
                                   fontWeight: FontWeight.w800,
-                                  color: AppTheme.navy,
+                                  color: AppColors.primaryNavy,
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -269,7 +269,7 @@ class _ReceivePaymentQrScreenState extends ConsumerState<ReceivePaymentQrScreen>
                                   ),
                                   child: const Column(
                                     children: [
-                                      Icon(Icons.account_balance_wallet, size: 40, color: AppTheme.navy),
+                                      Icon(Icons.account_balance_wallet, size: 40, color: AppColors.primaryNavy),
                                       SizedBox(height: 6),
                                       Text(
                                         'No QR screenshot uploaded for this account. Customer can pay using the account number below.',
@@ -328,9 +328,9 @@ class _ReceivePaymentQrScreenState extends ConsumerState<ReceivePaymentQrScreen>
                         if (widget.pendingPaymentId != null) ...[
                           const SizedBox(height: 16),
                           LoadingButton(
-                            loading: _busy,
+                            isLoading: _busy,
                             onPressed: _confirmReceived,
-                            label: 'Confirm I Received ${CurrencyFormatter.pkr(widget.amountPkr)}',
+                            label: 'Confirm I Received ${CurrencyFormatter.formatPkr(widget.amountPkr)}',
                           ),
                         ],
                       ],
