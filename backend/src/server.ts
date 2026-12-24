@@ -158,12 +158,36 @@ chatNamespace.on('connection', (socket) => {
   });
 });
 
+// Lightweight DB keep-alive ping so free-tier PostgreSQL (e.g. Supabase) does
+// not pause after 7 days of inactivity while the backend runs on Railway.
+const DB_KEEPALIVE_INTERVAL_MS = 12 * 60 * 60 * 1000; // every 12 hours
+let keepAliveTimer: NodeJS.Timeout | null = null;
+
+function startDbKeepAlive() {
+  if (env.NODE_ENV !== 'production') return;
+  const ping = async () => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      logger.debug('Database keep-alive ping succeeded');
+    } catch (err) {
+      logger.warn({ err }, 'Database keep-alive ping failed');
+    }
+  };
+  keepAliveTimer = setInterval(() => void ping(), DB_KEEPALIVE_INTERVAL_MS);
+  keepAliveTimer.unref();
+}
+
 server.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, 'Pak-Labour backend listening');
+  startDbKeepAlive();
 });
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Shutting down backend gracefully...');
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = null;
+  }
   const forceExit = setTimeout(() => {
     logger.error('Graceful shutdown timed out; forcing exit');
     process.exit(1);

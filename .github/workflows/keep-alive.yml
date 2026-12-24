@@ -1,0 +1,26 @@
+name: Keep Backend & Database Alive
+
+on:
+  schedule:
+    # Runs at 06:00 UTC every 4 days (prevents free-tier DB from pausing after 7 days)
+    - cron: '0 6 */4 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    name: Ping /api/v1/health
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call backend health check (triggers DB SELECT 1)
+        env:
+          HEALTH_URL: ${{ secrets.BACKEND_HEALTH_URL }}
+        run: |
+          if [ -z "$HEALTH_URL" ]; then
+            echo "ERROR: BACKEND_HEALTH_URL secret is not set."
+            echo "Add it in GitHub -> Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "Pinging $HEALTH_URL ..."
+          curl --fail --silent --show-error --max-time 30 "$HEALTH_URL"
+          echo ""
+          echo "Health check succeeded!"
